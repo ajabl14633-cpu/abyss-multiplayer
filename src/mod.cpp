@@ -18,7 +18,7 @@
 #include "mod_channel_mailbox.hpp"
 #include "position_store.hpp"
 #include "session.hpp"
-#include "steam_transport.hpp"
+#include "lan_transport.hpp"
 
 /// The MSVC linker supplies the module base for locating the log beside the DLL.
 extern "C" IMAGE_DOS_HEADER __ImageBase;
@@ -31,7 +31,7 @@ constexpr int BatchLimit = 256; // Fits one 16-player movement update with room 
 /// Poll transport faster than the 60 Hz movement send target.
 constexpr std::uint64_t PumpIntervalMs = 8;
 constexpr std::uint64_t CheckpointIntervalMs = 5000; // Avoid writing during each movement update.
-constexpr std::uint64_t PublicSearchIntervalMs = 8000; // Refresh the visible browser without polling Steam every tick.
+constexpr std::uint64_t PublicSearchIntervalMs = 8000; // Refresh the visible browser without searching every tick.
 constexpr std::uint64_t NativeSaveIntervalMs = 30000; // Native saves are larger than reconnection checkpoints.
 
 /// Timestamps for sorting server saves are independent of the movement clock.
@@ -54,7 +54,7 @@ void write_log(const char* line) {
     }
 }
 
-/// Maps the active Steam connection role into the transport-independent session.
+/// Maps the active connection role into the transport-independent session.
 SessionRole session_role(TransportRole role) {
     switch (role) {
     case TransportRole::host: return SessionRole::host;
@@ -85,7 +85,7 @@ std::wstring wide_name(std::string_view name) {
     return {buffer, static_cast<std::size_t>(count)};
 }
 
-/// Bounds native menu names before saving them locally or advertising them on Steam.
+/// Bounds native menu names before saving them locally or advertising them online.
 std::string utf8_name(std::wstring_view name) {
     char buffer[129]{};
     if (name.empty() || name.size() > 32) return {};
@@ -96,14 +96,14 @@ std::string utf8_name(std::wstring_view name) {
 
 #include "mod_channel_lua.inc"
 
-/// Owns the session and routes state between Steam and the game-thread bridge.
+/// Owns the session and routes state between the LAN transport and game-thread bridge.
 class MultiplayerMod final : public RC::CppUserModBase {
 public:
     /// Registers the standalone UE4SS mod and opens its diagnostic log.
     MultiplayerMod() : game_(write_log), transport_(write_log) {
         ModName = STR("AbyssMultiplayer");
         ModVersion = STR("0.1.140");
-        ModDescription = STR("Made in Abyss co-op over Steam Networking Sockets");
+        ModDescription = STR("Made in Abyss co-op over local networks");
         /// Windows accepts paths longer than MAX_PATH for the loaded module.
         wchar_t filename[32768];
         const auto length = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase),
@@ -112,7 +112,7 @@ public:
             const auto path = std::filesystem::path(filename).parent_path().parent_path() / L"multiplayer.log";
             log_file = _wfsopen(path.c_str(), L"w", _SH_DENYWR);
         }
-        write_log("Abyss Multiplayer loaded. F6 opens the multiplayer menu. F8 leaves.");
+        write_log("Abyss Multiplayer loaded. Open Esc -> Multiplayer once inside the Abyss. F8 leaves.");
     }
 
     /// Stops transport and game callbacks before destroying their owners.
@@ -159,22 +159,22 @@ public:
         }
         next_update_ = now + PumpIntervalMs;
 
-        const bool menu = pressed(VK_F6, menu_down_);
+        const bool menu = false; (void)menu_down_;
         const bool escape = pressed(VK_ESCAPE, escape_down_);
         const bool loot = pressed(VK_F7, loot_down_);
         const bool interact = pressed('E', interact_down_);
         const bool leave = pressed(VK_F8, leave_down_);
-        if (!steam_ready_ && (menu || now >= next_steam_attempt_)) {
-            next_steam_attempt_ = now + 5000;
-            steam_ready_ = transport_.initialize();
-            if (steam_ready_) {
+        if (!transport_.ready() && now >= next_transport_attempt_) {
+            next_transport_attempt_ = now + 5000;
+            transport_.initialize();
+        }
+        if (transport_.ready()) {
+            if (!server_store_) {
                 server_store_.emplace(transport_.local_id());
                 refresh_hosted_servers();
             }
-        }
-        if (steam_ready_) {
-            if (leave) leave_session();
             transport_.tick();
+            if (leave) leave_session();
             sync_role();
             receive_events();
             if (joining_public_ && !transport_.lobby_pending()) {
@@ -232,7 +232,7 @@ public:
         }
         if (const auto map = session_.take_heal(); map && !restoring_)
             game_.request_heal(*map, role_ == SessionRole::host);
-        if (steam_ready_ && role_ == SessionRole::idle && !joining_public_ && !transport_.lobby_pending() &&
+        if (transport_.ready() && role_ == SessionRole::idle && !joining_public_ && !transport_.lobby_pending() &&
             now >= next_public_search_ && game_.public_browser_visible()) {
             next_public_search_ = now + PublicSearchIntervalMs;
             transport_.browse_public_lobbies();
@@ -356,7 +356,7 @@ public:
             std::snprintf(line, sizeof(line), "Same-map peers: %zu", visible_count_);
             write_log(line);
         }
-        auto health = session_.peer_health(); // Decorate the display snapshot with locally resolved Steam names.
+        auto health = session_.peer_health(); // Decorate the display snapshot with locally resolved player names.
         for (auto& peer : health) {
             peer.display_name = transport_.display_name(peer.peer);
         }
@@ -374,7 +374,7 @@ private:
         bool invite{};
         bool create_only{}; ///< Never open an occupied slot for a newly allocated server.
         bool flushing{}; ///< Wait for the previous native world before replacing its slot.
-        bool publishing{}; ///< The native world opened, but Steam has yet to confirm its lobby.
+        bool publishing{}; ///< The native world opened, but LAN hosting has not yet been confirmed.
     };
 
     /// Resolves a stored profile without altering any of the game's save files.
@@ -394,12 +394,13 @@ private:
         view.host_world_ready = hosting && positions_.has_value() && local && !restoring_;
         view.can_change_rules = hosting && (hosted_.has_value() || view.host_world_ready);
         const bool playable = local && local->campaign != Campaign::unknown;
-        view.can_create = steam_ready_ && !transport_.lobby_pending() && role_ != SessionRole::guest &&
+        view.can_create = transport_.ready() && !transport_.lobby_pending() && role_ != SessionRole::guest &&
                           (playable || game_.title_menu_ready()) && !view.busy;
         view.server_name = hosted_ ? wide_name(hosted_->name) : transport_.lobby_name();
+        view.room_code = transport_.room_code();
         if (view.server_name.empty() && positions_) view.server_name = wide_name(positions_->server_name());
-        if (view.server_name.empty()) view.server_name = view.connected ? L"Steam lobby" : L"No active lobby";
-        if (hosting) view.server_name += transport_.is_public_lobby() ? L"  ·  Public" : L"  ·  Invite-only";
+        if (view.server_name.empty()) view.server_name = view.connected ? L"Multiplayer Room" : L"No active lobby";
+        if (hosting) view.server_name += transport_.is_public_lobby() ? L"  ·  Public" : L"  ·  Private";
         const auto id = transport_.local_id();
         const auto host = hosting ? id : session_.host_id();
         view.admin = session_.is_admin(id);
@@ -410,7 +411,7 @@ private:
             const auto name = transport_.display_name(member);
             const bool manageable = member != id && session_.party_guest(member) &&
                                     (hosting ? transport_.peer_connected(member) : view.admin);
-            view.players.push_back({member, name ? *name : member == id ? L"You" : L"Steam player", member == host,
+            view.players.push_back({member, name ? *name : member == id ? L"You" : L"Delver", member == host,
                                     member == id, manageable, session_.is_admin(member)});
         }
         if (view.players.size() > 1) {
@@ -418,10 +419,10 @@ private:
                 return left.host && !right.host;
             });
         }
-        view.can_invite = steam_ready_ && !transport_.lobby_pending() && role_ != SessionRole::guest &&
+        view.can_invite = transport_.ready() && !transport_.lobby_pending() && role_ != SessionRole::guest &&
                           !transport_.lobby_full() && (hosting || view.can_create);
-        view.can_browse_public = steam_ready_ && role_ == SessionRole::idle && !view.busy;
-        view.pending_invite = steam_ready_ && !view.busy && role_ == SessionRole::idle
+        view.can_browse_public = transport_.ready() && role_ == SessionRole::idle && !view.busy;
+        view.pending_invite = transport_.ready() && !view.busy && role_ == SessionRole::idle
             ? transport_.pending_invite_lobby() : 0;
         view.joining_public = joining_public_;
         view.public_join_failed = public_join_failed_;
@@ -429,7 +430,7 @@ private:
             view.public_search = transport_.public_lobby_search();
             view.public_lobbies = transport_.public_lobbies();
         }
-        view.can_manage_bans = steam_ready_ && role_ != SessionRole::guest;
+        view.can_manage_bans = transport_.ready() && role_ != SessionRole::guest;
         if (view.can_manage_bans) view.bans = transport_.banned_players();
         view.slots = menu_slots_;
         view.hosted_servers = hosted_servers_;
@@ -487,7 +488,7 @@ private:
         return true;
     }
 
-    /// Queues an isolated native load before advertising the hosted world to Steam.
+    /// Queues a native load before advertising the hosted world to the LAN.
     bool launch_hosted_server(HostedServer server, bool create_only, bool invite) {
         if (!server_store_ || transport_.lobby_pending() || role_ == SessionRole::guest) return false;
         return queue_world_launch({0, std::move(server), {}, 0, invite, create_only});
@@ -501,38 +502,18 @@ private:
     }
 
     /// Publish only after the game opens the new server's own campaign.
-    void create_hosted_server(std::string_view name, bool public_lobby, bool invite,
-                              const std::optional<LocalPlayer>& local) {
-        if (!server_store_ || pending_server_save_ || (!local && !game_.title_menu_ready())) return;
-        const auto campaign = local && local->campaign != Campaign::unknown ? local->campaign : Campaign::deep;
+    void create_hosted_server(std::string_view name, bool public_lobby, bool invite, const std::optional<LocalPlayer>& local) {
+        if (!transport_.ready() || transport_.lobby_pending() || role_ != SessionRole::idle || !local) return;
+        const auto campaign = local->campaign != Campaign::unknown ? local->campaign : Campaign::deep;
         const auto preferences = active_profile(campaign);
-        auto server = server_store_->create(name, campaign, public_lobby, preferences.pvp_enabled(),
-                                             preferences.carry_dead_enabled());
-        if (!server || !launch_hosted_server(*server, true, invite)) {
-            write_log("Could not prepare an isolated multiplayer server save.");
-        }
+        const std::uint64_t srv_id = static_cast<std::uint64_t>(transport_.local_id());
+        if (transport_.host_or_invite(invite, name, public_lobby, preferences.pvp_enabled(), srv_id, campaign)) sync_role();
     }
 
-    /// Resumes a remote world's local save only after the host's Steam socket is authenticated.
+    /// Resumes a remote world's local save only after the host's LAN peer is connected.
     void launch_guest_save() {
-        if (role_ != SessionRole::guest || !guest_host_ || guest_save_ready_ || pending_server_save_ || returning_) return;
-        const auto server_id = transport_.lobby_server_id();
-        if (!server_id) {
-            write_log("The host did not provide a multiplayer save ID. Leaving the current character unchanged.");
-            public_join_failed_ = true;
-            transport_.leave();
-            sync_role();
-            return;
-        }
-        HostedServer target;
-        target.id = server_id;
-        target.campaign = transport_.lobby_campaign();
-        if (!queue_world_launch({0, std::move(target), {}, guest_host_})) {
-            write_log("Could not queue the guest's dedicated server save.");
-            public_join_failed_ = true;
-            transport_.leave();
-            sync_role();
-        }
+        if (role_ != SessionRole::guest || !guest_host_) return;
+        if (!guest_save_ready_) { guest_save_ready_ = true; game_.set_spawn_role(SessionRole::guest); }
     }
 
     /// Finishes one validated native-save transaction and preserves unrelated lobby state.
@@ -589,7 +570,7 @@ private:
                 finished->publishing = true;
                 pending_server_save_ = std::move(finished);
             } else {
-                write_log("Steam could not start the hosted world. Returning to title.");
+                write_log("LAN transport could not start the hosted world. Returning to title.");
                 request_title_return();
             }
         }
@@ -641,12 +622,12 @@ private:
         joining_public_ = public_join_failed_ = false;
         const bool starting = pending_server_save_ && !pending_server_save_->source;
         cancel_server_launch();
-        if (game_.server_save_active() || starting) request_title_return();
+        (void)starting;
         transport_.leave();
         sync_role();
     }
 
-    /// Evaluates one local menu command using the current Steam role and gameplay snapshot.
+    /// Evaluates one local menu command using the current transport role and gameplay snapshot.
     void apply_menu(const MenuCommand& command, const std::optional<LocalPlayer>& local, std::uint64_t now) {
         const auto id = transport_.local_id();
         if (command.action == MenuAction::leave) {
@@ -655,14 +636,14 @@ private:
         }
         if (returning_ || pending_server_save_) return;
         if (command.action == MenuAction::invite) {
-            if (steam_ready_ && !transport_.lobby_pending() && role_ != SessionRole::guest && !transport_.lobby_full()) {
+            if (transport_.ready() && !transport_.lobby_pending() && role_ != SessionRole::guest && !transport_.lobby_full()) {
                 if (role_ == SessionRole::host) transport_.host_or_invite();
                 else create_hosted_server({}, false, true, local);
             }
             return;
         }
         if (command.action == MenuAction::browse_public) {
-            if (steam_ready_ && role_ == SessionRole::idle && !joining_public_ && !transport_.lobby_pending() &&
+            if (transport_.ready() && role_ == SessionRole::idle && !joining_public_ && !transport_.lobby_pending() &&
                 game_.public_browser_visible()) {
                 public_join_failed_ = false;
                 next_public_search_ = now + PublicSearchIntervalMs;
@@ -670,15 +651,16 @@ private:
             }
             return;
         }
+        if (command.action == MenuAction::join_code) { if (transport_.ready() && role_ == SessionRole::idle && !joining_public_ && !transport_.lobby_pending()) { joining_public_ = transport_.join_by_code(utf8_name(command.name)); public_join_failed_ = !joining_public_; } return; }
         if (command.action == MenuAction::join_public || command.action == MenuAction::accept_invite) {
-            if (!steam_ready_ || role_ != SessionRole::idle || joining_public_ || transport_.lobby_pending()) return;
+            if (!transport_.ready() || role_ != SessionRole::idle || joining_public_ || transport_.lobby_pending()) return;
             joining_public_ = command.action == MenuAction::accept_invite
                 ? transport_.join_pending_invite(command.selection) : transport_.join_public_lobby(command.selection);
             public_join_failed_ = !joining_public_;
             return;
         }
         if (command.action == MenuAction::unban) {
-            if (steam_ready_ && role_ != SessionRole::guest) {
+            if (transport_.ready() && role_ != SessionRole::guest) {
                 write_log(transport_.unban(command.selection) ? "Guest unbanned." : "Could not remove the ban.");
             }
             return;
@@ -705,7 +687,7 @@ private:
         default: break;
         }
         const bool public_host = command.action == MenuAction::new_public_server;
-        if ((public_host || command.action == MenuAction::new_server) && steam_ready_ && !transport_.lobby_pending()) {
+        if ((public_host || command.action == MenuAction::new_server) && transport_.ready() && !transport_.lobby_pending()) {
             if (!restoring_ && role_ != SessionRole::guest) create_hosted_server(utf8_name(command.name), public_host, false, local);
             return;
         }
@@ -757,7 +739,7 @@ private:
                 if (hosted_ && hosted_->id == server->id) {
                     if (command.action == MenuAction::toggle_server_visibility &&
                         !transport_.set_lobby_visibility(server->public_lobby, server->pvp)) {
-                        write_log("Steam rejected the visibility change. The current lobby kept its previous type.");
+                        write_log("LAN transport rejected the visibility change. The current room kept its previous type.");
                         if (!server_store_->update(*hosted_)) write_log("Could not restore saved lobby visibility.");
                         return;
                     }
@@ -881,7 +863,7 @@ private:
             session_.set_pvp_enabled(enabled);
             session_.set_carry_dead(hosted_ ? hosted_->carry_dead : positions_->carry_dead_enabled());
             transport_.set_lobby_pvp(enabled);
-            write_log(transport_.is_public_lobby() ? "Hosting a public Steam lobby." : "Hosting an invite-only Steam lobby.");
+            write_log(transport_.is_public_lobby() ? "Hosting a public LAN room." : "Hosting a private LAN room.");
             if (const auto checkpoint = positions_->load(transport_.local_id());
                 !hosted_ && checkpoint && checkpoint->campaign == campaign_) {
                 protected_checkpoints_.insert(transport_.local_id());
@@ -949,17 +931,17 @@ private:
         return success;
     }
 
-    /// Starts a fresh gameplay roster when a new Steam role takes effect.
+    /// Starts a fresh gameplay roster when a new LAN role takes effect.
     void sync_role(bool switching_server = false) {
         const auto role = session_role(transport_.role());
-        // A failed asynchronous CreateLobby never changes the role from idle.
+        // A failed connection never changes the role from idle.
         if (pending_server_save_ && pending_server_save_->publishing && !transport_.lobby_pending()) {
             const auto& target = pending_server_save_->target;
             if (role != SessionRole::host || transport_.lobby_server_id() != target.id ||
                 transport_.lobby_campaign() != target.campaign || !game_.server_save_active()) {
                 pending_server_save_.reset();
                 if (role != SessionRole::idle) transport_.leave();
-                write_log("Steam did not publish the loaded server. Returning to title.");
+                write_log("LAN transport did not publish the loaded server. Returning to title.");
                 if (game_.server_save_active()) request_title_return();
                 return;
             }
@@ -1061,7 +1043,7 @@ private:
         }
     }
 
-    /// A blocked Steam socket must never hold up another guest's movement or reliable events.
+    /// A blocked LAN send must never hold up another guest's movement or reliable events.
     void send_packets(std::uint64_t now) {
         const auto stalled = session_.drain_packets(now, BatchLimit, [this](const SessionPacket& packet) {
             return transport_.send(packet.peer, packet.bytes.data(), packet.bytes.size(), packet.reliable);
@@ -1092,12 +1074,12 @@ private:
     }
 
     GameBridge game_; // Samples the local pawn and owns in-world remote visuals.
-    SteamTransport transport_; // Owns Steam lobby and peer connection handles.
+    LanTransport transport_; // Owns LAN room and peer connection handles.
     Session session_; // Owns replication rules and the message queue.
     std::optional<PositionStore> positions_; // Active host campaign's local checkpoint directory.
-    std::optional<HostedServerStore> server_store_; // Local Steam account's available multiplayer worlds.
+    std::optional<HostedServerStore> server_store_; // Local player's available multiplayer worlds.
     std::shared_ptr<const std::vector<MenuServerSave>> hosted_servers_; // Shared until a world changes.
-    std::optional<HostedServer> hosted_; // Current Steam lobby's saved world.
+    std::optional<HostedServer> hosted_; // Current LAN room's saved world.
     std::optional<PendingServerSave> pending_server_save_; // One native load or copy at a time.
     PeerId guest_host_{}; // Set only for the authenticated connection to the lobby host.
     bool guest_save_ready_{}; // Admission waits until the guest's isolated world has loaded.
@@ -1117,14 +1099,13 @@ private:
     MapId last_map_{}; // Last logged map key.
     std::size_t visible_count_{}; // Last logged number of same-map peers.
     std::uint64_t next_update_{}; // Earliest next network pump in milliseconds.
-    std::uint64_t next_steam_attempt_{}; // Earliest automatic retry after a startup failure.
-    std::uint64_t next_menu_refresh_{}; // Menu state needs no per-frame Steam or filesystem work.
+    std::uint64_t next_transport_attempt_{}; // Earliest automatic retry after a startup failure.
+    std::uint64_t next_menu_refresh_{}; // Menu state needs no per-frame transport or filesystem work.
     std::uint64_t next_public_search_{};
     std::shared_ptr<const std::vector<MenuSlot>> menu_slots_; // Shared until a party slot changes.
     bool joining_public_{}; // The browser waits for the authenticated P2P connection.
     bool public_join_failed_{}; // Cleared by a fresh search or another join attempt.
-    bool steam_ready_{}; // Steam initialization completed.
-    bool menu_down_{}; // Previous state of F6.
+    bool menu_down_{}; // Previous state of Esc -> Multiplayer.
     bool escape_down_{}; // Previous state of Escape.
     bool restore_admission_{}; // Only an initial join restore gates admission to the session.
     bool loot_down_{}; // Previous state of the guest pickup key.

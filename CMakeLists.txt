@@ -1,14 +1,11 @@
-cmake_minimum_required(VERSION 3.22)
-project(AbyssMultiplayer VERSION 0.1.140 LANGUAGES CXX)
+﻿cmake_minimum_required(VERSION 3.22)
+project(AbyssMultiplayer VERSION 0.2.0 LANGUAGES CXX)
 
 set(MIA_SDK_DIR "" CACHE PATH "Made in Abyss Modding Kit")
 set(UE4SS_SDK "" CACHE PATH "RE-UE4SS checkout matching the installed loader")
 set(UE4SS_LIBRARY "" CACHE FILEPATH "Import library for the matching UE4SS.dll")
 set(FMT_SDK "" CACHE PATH "fmt checkout matching the UE4SS 4 headers")
 set(ZYDIS_SDK "" CACHE PATH "Zydis checkout with its Zycore dependency for UE4SS headers")
-set(STEAMWORKS_SDK "" CACHE PATH "Steamworks SDK containing public/steam")
-set(STEAM_API_DLL "" CACHE FILEPATH "Matching Windows x64 Steamworks redistributable")
-
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Build with Microsoft Visual C++ for Windows x64.")
 endif()
@@ -24,32 +21,18 @@ foreach(input IN ITEMS
     "${FMT_SDK}/include/fmt/format.h"
     "${FMT_SDK}/include/fmt/chrono.h"
     "${ZYDIS_SDK}/include/Zydis/Zydis.h"
-    "${ZYDIS_SDK}/dependencies/zycore/include/Zycore/Zycore.h"
-    "${STEAMWORKS_SDK}/public/steam/steam_api.h"
-    "${STEAMWORKS_SDK}/redistributable_bin/win64/steam_api64.lib"
-    "${STEAM_API_DLL}")
+    "${ZYDIS_SDK}/dependencies/zycore/include/Zycore/Zycore.h")
     if(NOT EXISTS "${input}")
-        message(FATAL_ERROR "Missing build input: ${input}. See CONTRIBUTING.md.")
+        message(FATAL_ERROR "Missing build input: ${input}")
     endif()
 endforeach()
 
-# The SDK is the reflection contract. The runtime calls the shipping functions.
-file(STRINGS "${MIA_SDK_DIR}/Source/MadeInAbyss/Public/LibLevel.h" map_id_declaration
-    REGEX "GetMapIdByName")
-if(NOT map_id_declaration)
-    message(FATAL_ERROR "The supplied Made in Abyss SDK does not declare LibLevel::GetMapIdByName.")
-endif()
-
-# The pinned loader includes its debugger from GUITab. Retain the exact class
-# declaration and omit the unused debugger header in this target.
 set(tab_header "${UE4SS_SDK}/UE4SS/include/GUI/GUITab.hpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${tab_header}")
 file(READ "${tab_header}" tab)
 string(REPLACE "#include <GUI/GUI.hpp>" "" tab "${tab}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/include/GUI/GUITab.hpp" "${tab}")
 
-# Retain the pinned Windows compiler setup except for the two optional union
-# diagnostics it promotes to errors. fmt constructs and destroys its union member manually.
 set(compiler_setup "Unreal/Core/Windows/WindowsPlatformCompilerSetup.hpp")
 set(compiler_setup_header "${UE4SS_SDK}/deps/first/Unreal/include/${compiler_setup}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${compiler_setup_header}")
@@ -70,12 +53,12 @@ add_library(AbyssMultiplayer SHARED
     src/game_bridge.cpp
     src/position_store.cpp
     src/session.cpp
-    src/steam_transport.cpp)
+    src/lan_transport.cpp)
 set_target_properties(AbyssMultiplayer PROPERTIES
     OUTPUT_NAME main
     MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 target_compile_features(AbyssMultiplayer PRIVATE cxx_std_23)
-target_compile_options(AbyssMultiplayer PRIVATE /W4 /Zc:__cplusplus /utf-8)
+target_compile_options(AbyssMultiplayer PRIVATE /W4 /Zc:__cplusplus /utf-8 /bigobj)
 target_compile_definitions(AbyssMultiplayer PRIVATE
     WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE
     UE_BUILD_SHIPPING=1 UBT_COMPILED_PLATFORM=Win64
@@ -92,14 +75,13 @@ target_include_directories(AbyssMultiplayer PRIVATE
     ${runtime_includes}
     "${FMT_SDK}/include"
     "${ZYDIS_SDK}/include"
-    "${ZYDIS_SDK}/dependencies/zycore/include"
-    "${STEAMWORKS_SDK}/public")
+    "${ZYDIS_SDK}/dependencies/zycore/include")
 target_link_libraries(AbyssMultiplayer PRIVATE
     "${UE4SS_LIBRARY}"
-    "${STEAMWORKS_SDK}/redistributable_bin/win64/steam_api64.lib"
-    user32)
+    user32
+    ws2_32)
 
-install(TARGETS AbyssMultiplayer RUNTIME DESTINATION Mods/AbyssMultiplayer/dlls)
-install(FILES "${STEAM_API_DLL}" DESTINATION Mods/AbyssMultiplayer/dlls RENAME steam_api64.dll)
+install(TARGETS AbyssMultiplayer RUNTIME DESTINATION MadeInAbyss/Binaries/Win64/ue4ss/Mods/AbyssMultiplayer/dlls)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/AbyssMultiplayerRuntime/enabled.txt" CONTENT "")
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/AbyssMultiplayerRuntime/enabled.txt" DESTINATION Mods/AbyssMultiplayer)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/AbyssMultiplayerRuntime/enabled.txt" DESTINATION MadeInAbyss/Binaries/Win64/ue4ss/Mods/AbyssMultiplayer)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/network_config.ini" DESTINATION MadeInAbyss/Binaries/Win64/ue4ss/Mods/AbyssMultiplayer)

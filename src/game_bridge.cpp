@@ -3291,7 +3291,7 @@ class PeerHealthHud {
         if (!name || !max || !health || !job || !input || !text) {
             return false;
         }
-        auto label = peer.display_name ? *peer.display_name : std::wstring(L"Steam player");
+        auto label = peer.display_name ? *peer.display_name : std::wstring(L"Delver");
         if (peer.health.current <= 0) label += L" (Dead)";
         const FString display{label.c_str()};
         alignas(16) std::array<std::byte, 48> conversion{};
@@ -5548,7 +5548,7 @@ struct GameBridge::Impl {
     std::uint64_t exit_request{}; // Request to acknowledge when the stock title is reached.
     bool title_dispatched{}; // Open the title exactly once per exit.
     std::vector<ServerSaveResult> server_save_results; // Native completions for the lobby and roster.
-    std::atomic<ULONGLONG> menu_toggle_until{0}; // F6 expires while stock gameplay is paused.
+    std::atomic<ULONGLONG> menu_toggle_until{0}; // Esc -> Multiplayer expires while stock gameplay is paused.
     std::atomic<bool> menu_close{false}; // Explicit menu close, including F8.
     std::atomic<bool> menu_escape{false}; // Escape dismisses a confirmation before the menu itself.
     enum class MenuSurface { closed, controls, browser };
@@ -5621,7 +5621,7 @@ struct GameBridge::Impl {
     ULONGLONG next_held_sample{}; // Item checks run separately from the fast motion path.
     std::shared_ptr<const HeldItemAppearance> held_item; // Reused until the visible grip changes.
     PeerHealthHud health_hud; // Owns only the multiplayer widgets appended to the stock panel.
-    MultiplayerMenu multiplayer_menu; // Owns the stock-styled F6 widget tree.
+    MultiplayerMenu multiplayer_menu; // Owns the stock-styled Esc -> Multiplayer widget tree.
     SettingsMultiplayerTab settings_tab; // Adds a page to the current live Settings layout.
     TitleMultiplayerMenu title_multiplayer; // Adds the entry to the live title menu.
     RescueNotice rescue_notice;
@@ -7555,7 +7555,7 @@ struct GameBridge::Impl {
         play_menu_sound(0);
     }
 
-    /// Routes title-screen selection into the same widget used by the F6 shortcut.
+    /// Routes title-screen selection into the same widget used by the Esc -> Multiplayer shortcut.
     void open_title_multiplayer() {
         const auto now = game_time_ms();
         if (!multiplayer_menu.visible() && menu_toggle_until.load() <= now) {

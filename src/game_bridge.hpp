@@ -46,13 +46,13 @@ public:
     void request_restore(PlayerCheckpoint checkpoint, bool same_map_only = false);
     /// Queues an authenticated host heal or the host's own heal in its current map.
     void request_heal(MapId map, bool self = false);
-    /// Queues F6, an explicit close, or Escape for the locally owned widget.
+    /// Queues Esc -> Multiplayer, an explicit close, or Escape for the locally owned widget.
     void request_menu(bool toggle, bool close, bool escape = false);
     /// Shares a changed menu snapshot without any native calls from the networking thread.
     void publish_menu(MenuView view);
     /// Reports whether the game thread has taken input for the menu.
     bool menu_open() const;
-    /// True only while the standalone F6 browser page is visible.
+    /// True only while the standalone Esc -> Multiplayer browser page is visible.
     bool public_browser_visible() const;
     /// The stock title screen can launch multiplayer without a single-player pawn.
     bool title_menu_ready() const;

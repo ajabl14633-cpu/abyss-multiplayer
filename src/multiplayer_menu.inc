@@ -252,7 +252,6 @@ struct PlateMotion {
         }
     }
 };
-
 } // namespace menu_ui
 
 /// Owns one visible page and, when needed, one modal in the stock widget tree.
@@ -280,7 +279,7 @@ class MultiplayerMenu {
     };
     enum class Style { normal, primary, amber, danger, list };
 
-    /// Commands carry stable lobby, player or save IDs across a Steam refresh.
+    /// Commands carry stable lobby, player or save IDs across a LAN refresh.
     struct Choice {
         Control control{};
         std::uint64_t id{};
@@ -399,7 +398,7 @@ public:
         }
     }
 
-    /// Steam publishes immutable snapshots. Unchanged frames never rebuild widgets.
+    /// Unchanged snapshots never rebuild widgets.
     void tick(UObject* controller, bool toggle, bool close_requested, bool escape,
               const View& view, void (*log)(const char*), bool from_pause = false) {
         if (!view || painting_) return;
@@ -449,7 +448,7 @@ public:
     }
 
 private:
-    /// Publishes a command once. Steam and the host verify permission again before acting.
+    /// Publishes a command once. The transport and host verify permission before acting.
     void send(MenuAction action, std::uint64_t id = 0, std::wstring name = {}) {
         if (commands_.size() >= 8) return;
         commands_.push_back({action, id, std::move(name)});
@@ -626,83 +625,70 @@ private:
             return action(control, name, Left, 237 + 65.0f * static_cast<float>(index), 268, allowed, Style::normal, lobby);
         };
         if (state.connected) {
-            place(page_panel_, label(state.server_name, 16, Accent, 2), 430, 116, 560, 33);
+            const auto banner = !state.room_code.empty() ? (state.server_name + L"   |   ROOM CODE: " + state.room_code) : state.server_name;
+            place(page_panel_, label(banner, 17, Accent, 2), 395, 114, 595, 36);
             if (state.hosting) {
-                rail(Control::invite, L"Invite Friends", 0, state.can_invite);
-                rail(Control::show_checkpoints, L"Checkpoints", 1, state.host_world_ready);
-                rail(Control::show_options, L"Options", 2);
+                rail(Control::invite, state.public_game ? L"Public Lobby" : L"Copy Room Code",
+                     0, state.can_invite && !state.public_game);
+                rail(Control::show_options, L"Options", 1);
             } else {
                 place(page_panel_, label(L"Connected", 20, Accent, 1), Left, 273, 268, 42);
                 place(page_panel_, label(state.pvp_enabled ? L"PvP on" : L"PvP off", 16, Ivory, 1), Left, 319, 268, 34);
                 if (state.admin) {
                     const bool eligible = std::ranges::any_of(state.players, [this](const auto& p) { return can_moderate(p); });
-                    rail(Control::teleport_all, L"Teleport everyone", 2, state.party_ready && eligible);
+                    rail(Control::teleport_all, L"Teleport everyone", 1, state.party_ready && eligible);
                 }
             }
-            rail(Control::leave, L"Leave Lobby", 3);
-            rail(Control::close, L"Back", 4);
+            rail(Control::leave, L"Leave Room", 2);
+            rail(Control::close, L"Back", 3);
             place(page_panel_, label(L"Players", 21), 417, 184, 300, 42);
-            place(page_panel_, label(std::to_wstring(state.players.size()) + L" / " + std::to_wstring(MaxPlayers),
-                                      17, Accent, 2), 826, 190, 143, 34);
+            place(page_panel_, label(std::to_wstring(state.players.size()) + L" / " + std::to_wstring(MaxPlayers), 17, Accent, 2), 826, 190, 143, 34);
             begin_list(417, 235, 573, state.players.size(), 5);
             for (const auto& player : state.players) {
-                const auto role = player.host ? (player.local ? L"Host · You" : L"Host") :
-                                  player.admin ? (player.local ? L"Admin · You" : L"Admin") : player.local ? L"You" : L"";
+                const auto role = player.host ? (player.local ? L"Host - You" : L"Host") : player.admin ? (player.local ? L"Admin - You" : L"Admin") : player.local ? L"You" : L"";
                 const bool ready = state.hosting ? state.host_world_ready : state.admin && state.party_ready;
                 row(Control::pick_player, player.id, player.name, role, ready && (player.manageable || player.host || player.local));
             }
+            if (!state.party_ready && !state.host_world_ready)
+                place(page_panel_, label(L"Same Wi-Fi/LAN required. A VPN may help across networks.", 14, Accent, 0), 417, 548, 573, 30);
             return;
         }
-
-        place(page_panel_, label(L"Public Servers", 21), 417, 184, 337, 42);
-        const bool invite = state.pending_invite && !state.joining_public;
-        const bool joinable = can_join(state);
-        rail(Control::join, invite ? L"Join Invite" : L"Join", 0, invite || joinable, invite ? state.pending_invite : 0);
-        rail(Control::show_load, L"Load Server", 1);
-        rail(Control::show_new, L"New Server", 2, state.can_create);
-        rail(Control::show_options, L"Options", 3);
-        rail(Control::close, L"Back", 4);
-        refresh_ = action(Control::refresh_public, L"Refresh", 823, 101, 167, state.can_browse_public);
-        if (invite) {
-            for (std::size_t i = 0; i < stars_.size(); ++i) {
-                auto* star = create(L"/Script/UMG.Image");
-                const auto x = i == 0 ? Left + 32 : Left + 218;
-                if (menu_ui::set_invite_star(star) && place(page_panel_, star, x, 252, 16, 16)) {
-                    menu_ui::set(star, L"/Script/UMG.Widget:SetVisibility", L"InVisibility", L"EnumProperty", std::uint8_t{3});
-                    stars_[i] = star;
-                }
-            }
+        const bool in_abyss = state.party_ready;
+        rail(Control::join, L"Join Code", 0, in_abyss && !state.joining_public, 0);
+        rail(Control::show_new, L"Host Room", 1, in_abyss && state.can_create);
+        rail(Control::show_options, L"Options", 2, in_abyss);
+        rail(Control::close, L"Back", 3);
+        if (!in_abyss) {
+            place(page_panel_, label(L"Load into the Abyss first", 22, Accent, 1), 417, 260, 573, 44);
+            place(page_panel_, label(L"Enter an Abyss layer from Orth (or load your Abyss save), then press Esc -> Multiplayer to Host or Join.", 16, Ivory, 1), 417, 315, 573, 80);
+            return;
         }
-        if (!state.public_lobbies.empty()) {
-            begin_list(417, 235, 573, state.public_lobbies.size(), 5);
-            for (const auto& lobby : state.public_lobbies) {
-                const auto count = std::to_wstring(lobby.players) + L" / " + std::to_wstring(lobby.capacity);
-                row(Control::join_public, lobby.id, lobby.name.empty() ? L"Unnamed server" : lobby.name,
-                    count, joinable, true, lobby.pvp);
-            }
-        }
+        place(page_panel_, label(L"Join with 6-Character Room Code", 20), 417, 184, 573, 38);
+        editor(L"Enter 6-character code (e.g. K7P9X2)", 417, 232, 390);
+        action(Control::join, L"Join Code", 823, 232, 167, !state.joining_public);
+        place(page_panel_, label(L"Same Wi-Fi/LAN required. A VPN may help across networks.", 14, Accent, 0), 417, 290, 573, 32);
         status_ = label(L"", 15, Ivory, 1);
-        place(page_panel_, status_, 417, state.public_lobbies.empty() ? 362.0f : 553.0f, 573, 32);
+        place(page_panel_, status_, 417, 332, 573, 32);
         browser_status();
     }
 
-    /// A cached lobby becomes selectable as soon as Steam starts or completes a search.
+    /// A cached lobby becomes selectable as soon as a search starts or completes.
     static bool can_join(const MenuView& view) {
         return !view.connected && !view.joining_public && view.can_browse_public && !view.public_lobbies.empty() &&
                (view.public_search == PublicLobbySearch::ready || view.public_search == PublicLobbySearch::searching);
     }
 
-    /// Keep status changes independent from the rows while Steam refreshes the same results.
+    /// Keep status changes independent from the rows while the same results refresh.
     void browser_status() {
         if (!status_) return;
         const bool searching = view_->public_search == PublicLobbySearch::searching;
         const wchar_t* text = L"";
         if (view_->joining_public) text = L"Joining server…";
-        else if (!view_->can_browse_public) text = L"Waiting for Steam…";
+        else if (!view_->can_browse_public) text = L"Ready";
         else if (view_->public_join_failed) text = L"Could not join. Refresh and try again.";
         else if (view_->public_search == PublicLobbySearch::failed) text = L"Search failed. Try Refresh.";
         else if (view_->public_lobbies.empty())
-            text = view_->public_search == PublicLobbySearch::ready ? L"No public servers found" : L"Searching Steam…";
+            text = view_->public_search == PublicLobbySearch::ready ? L"No public servers found" : L"Ready";
         caption(status_, text);
         set_enabled(refresh_, view_->can_browse_public && !searching && !view_->joining_public);
     }
@@ -747,12 +733,12 @@ private:
     }
 
     void create_server() {
-        header(L"New Server");
+        header(L"Host Room");
         option_label(L"Server name", 212);
         editor(L"Enter a name", 433, 212, 505);
         option_label(L"Who can join", 314);
-        visibility_button_ = action(Control::new_visibility, new_public_ ? L"Public" : L"Invite-only", 660, 314, 278);
-        auto* start = action(Control::new_server, L"Start Server", 660, 485, 278, view_->can_create);
+        visibility_button_ = action(Control::new_visibility, new_public_ ? L"Public" : L"Private (Code)", 660, 314, 278);
+        auto* start = action(Control::new_server, L"Start Hosting", 660, 485, 278, view_->can_create);
         default_focus_ = view_->can_create ? start : visibility_button_;
     }
 
@@ -769,7 +755,7 @@ private:
             const bool public_server = saved ? saved->public_lobby : view_->public_game;
             const auto id = saved ? saved->id : view_->active_server;
             option_label(L"Visibility", 237);
-            action(Control::server_visibility, public_server ? L"Public" : L"Invite-only", 679, 237, 265,
+            action(Control::server_visibility, public_server ? L"Public" : L"Private (Code)", 679, 237, 265,
                    id != 0 && !view_->busy, Style::normal, id);
             option_label(L"PVP", 302);
             const bool pvp = saved ? saved->pvp : view_->pvp_enabled;
@@ -832,7 +818,7 @@ private:
             options.at(count++) = {control, label, enabled};
         };
         if (choice.control == Control::pick_server) {
-            option(Control::start_server, L"Start Server", view_->can_create);
+            option(Control::start_server, L"Start Hosting", view_->can_create);
             option(Control::server_options, L"Server Options");
             option(Control::duplicate_server, L"Duplicate", !view_->busy);
             option(Control::delete_server, L"Delete", !view_->busy && view_->active_server != choice.id);
@@ -937,13 +923,12 @@ private:
             if (pending_) send(pending_->action, pending_->selection, std::move(pending_->name));
             dismiss();
             return;
-        case Control::join:
-            if (id) send(MenuAction::accept_invite, id);
-            else {
-                menu_ui::no_args(list_, L"/Script/UMG.ScrollBox:ScrollToStart");
-                focus(first_row_);
-            }
+        case Control::join: {
+            auto code = menu_ui::name_text(entry_);
+            if (!code.empty()) send(MenuAction::join_code, 0, std::move(code));
+            else if (entry_) focus(entry_);
             return;
+        }
         case Control::refresh_public: search(); return;
         case Control::join_public:
             if (const auto* lobby = public_lobby(id)) {
@@ -957,13 +942,13 @@ private:
         case Control::show_new: new_public_ = false; navigate(Page::create, choice); return;
         case Control::new_visibility:
             new_public_ = !new_public_;
-            caption(buttons_.at(visibility_button_).content, new_public_ ? L"Public" : L"Invite-only");
+            caption(buttons_.at(visibility_button_).content, new_public_ ? L"Public" : L"Private (Code)");
             return;
         case Control::new_server: {
             const auto operation = new_public_ ? MenuAction::new_public_server : MenuAction::new_server;
             auto name = menu_ui::name_text(entry_);
             if (view_->connected)
-                confirm(choice, operation, L"Start a new server?", L"Your current lobby will close. The new server starts with a fresh character.", L"Start Server", std::move(name));
+                confirm(choice, operation, L"Start a new server?", L"Your current lobby will close. The new server starts with a fresh character.", L"Start Hosting", std::move(name));
             else send(operation, 0, std::move(name));
             return;
         }
@@ -972,7 +957,7 @@ private:
         case Control::pick_slot: actions(choice); return;
         case Control::start_server:
             if (view_->connected) {
-                confirm(choice, MenuAction::start_server, L"Switch servers?", L"Your current lobby will close.", L"Start Server");
+                confirm(choice, MenuAction::start_server, L"Switch servers?", L"Your current lobby will close.", L"Start Hosting");
             } else {
                 send(MenuAction::start_server, id);
                 dismiss();
@@ -1044,10 +1029,10 @@ private:
         }
     }
 
-    /// A new search keeps the existing rows visible until Steam responds.
+    /// A new search keeps the existing rows visible until the LAN responds.
     void search() {
         send(MenuAction::browse_public);
-        if (view_->public_lobbies.empty()) caption(status_, L"Searching Steam…");
+        if (view_->public_lobbies.empty()) caption(status_, L"Ready");
     }
 
     /// A single flower moves between save, lobby or player rows. It never owns input.
@@ -1160,7 +1145,7 @@ private:
 
     bool leaving() const { return shell_fade_.exiting || page_fade_.exiting || popup_fade_.exiting; }
 
-    /// Only navigation replaces a page at zero opacity. Steam refreshes keep the current timeline.
+    /// Only navigation replaces a page at zero opacity. Refreshes keep the current timeline.
     bool animate() {
         if (shell_fade_.advance(shell(), embedded_ ? 300.f : 250.f)) {
             close(false);
@@ -1211,7 +1196,7 @@ private:
         focus(selected ? selected : page_focus_);
     }
 
-    /// Compare just the visible data. A Steam refresh must not discard a typed name or a prompt.
+    /// Compare visible data only. A refresh must not discard a typed name or prompt.
     bool needs_rebuild(const MenuView& old) const {
         const auto& v = *view_;
         switch (page_) {

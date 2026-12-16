@@ -17,7 +17,8 @@ public:
     }
 
     /// Adds a stock-styled title row without changing the native panel's choice indices.
-    bool attach(UObject* layout, Log log = nullptr) {
+    bool attach(UObject*, Log = nullptr) { return false; }
+    bool attach_disabled(UObject* layout, Log log = nullptr) {
         if (root() == layout && button_.Get()) return true;
         if (!matches(layout)) return false;
         if (root() != layout) {
@@ -27,7 +28,7 @@ public:
         seen_in_viewport_ |= in_viewport(layout);
         auto* player = local_title_owner(layout);
         if (!player) return failed(log, "Title Multiplayer is waiting for a local title controller.");
-        owner_ = player; // F6 can open with the native owner even if the button cannot be inserted.
+        owner_ = player; // Esc -> Multiplayer can open with the native owner even if the button cannot be inserted.
         owner_world_ = player->GetWorld();
         auto* panel = object_field(layout, L"WBP_TitleMenuPanel");
         auto* box = object_field(panel, L"PlateBox");
@@ -261,7 +262,7 @@ public:
         }
     }
 
-    /// Returns input to the native title layout after F6 closes.
+    /// Returns input to the native title layout after Esc -> Multiplayer closes.
     void restore_focus() const {
         if (!owner() || !interactive()) return;
         menu_ui::set_input_mode(owner(), root(), true);
@@ -408,7 +409,7 @@ private:
         if (!layout || stock_menu_flag(layout, L"bCheckSkip") ||
             !menu_ui::button_state(layout, L"/Script/MadeInAbyss.PauseUserWidget:GetWidgetPadEnabled")) return false;
         if (auto* subpage = object_field(layout, L"SubWidget"); subpage && in_viewport(subpage)) return false;
-        if (!box) return true; // F6 still works when a different title layout prevents inserting the row.
+        if (!box) return true; // Esc -> Multiplayer still works when a different title layout prevents inserting the row.
         auto* opacity = scalar(box, L"RenderOpacity", L"FloatProperty", sizeof(float),
                                box->GetClassPrivate()->GetPropertiesSize());
         return opacity && *opacity->ContainerPtrToValuePtr<float>(box) > 0.1f;
@@ -500,7 +501,7 @@ private:
     std::array<float, 2> panel_size_{}, panel_position_{}, box_size_{};
     std::optional<bool> previous_cursor_;
     FWeakObjectPtr suspended_panel_; ///< Only restore the exact panel hidden on entry.
-    std::optional<std::uint8_t> panel_visibility_; ///< Stock ESlateVisibility before F6 opened.
+    std::optional<std::uint8_t> panel_visibility_; ///< Stock ESlateVisibility before Esc -> Multiplayer opened.
     const char* last_failure_{};
     std::uint64_t next_probe_{};
     unsigned attempts_{};

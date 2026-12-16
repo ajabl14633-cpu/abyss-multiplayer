@@ -1,12 +1,12 @@
 # Abyss Multiplayer
 
-Play *Made in Abyss: Binary Star Falling into Darkness* with friends over LAN. Rooms are discovered and joined using six-character codes over local UDP; each room supports up to 16 players, including the host.
+Play *Made in Abyss: Binary Star Falling into Darkness* with friends using a six-character room code. Host or join from the in-game menu with your normal save. (For different Wi-Fi networks, use LAN/VPN.)
 
 Back up your saves before playing. The mod is still in testing, and story events can overwrite your autosave.
 
 ## Install
 
-1. Download and run `AbyssMultiplayerInstaller.exe` from [Releases](https://github.com/gorillatec/abyss-multiplayer/releases). Everyone needs the same mod version.
+1. Download and run `AbyssMultiplayerInstaller.exe` from [Releases](https://github.com/ajabl14633-cpu/abyss-multiplayer/releases). Everyone needs the same mod version.
 2. Verify the automatically detected game `Win64` folder, or click **Browse...** to select it.
 3. Approve the Windows administrator prompt so the installer can write to protected game folders.
 4. Click **Install / Update Mod**. The installer bundles RE-UE4SS v4, configures it, and migrates legacy `Win64\Mods` contents into `Win64\ue4ss\Mods`.
@@ -26,7 +26,7 @@ Both players must be on the same Wi-Fi/LAN for automatic discovery and room-code
 
 If the game does not load, check `UE4SS.log` and `ue4ss\Mods\AbyssMultiplayer\multiplayer.log` in the game's `Win64` folder.
 
-[Report a bug](https://github.com/gorillatec/abyss-multiplayer/issues/new) with the map, your mod and UE4SS versions, whether you were hosting or joining, and what happened. The mod log is in `ue4ss\Mods\AbyssMultiplayer\multiplayer.log`.
+[Report a bug](https://github.com/ajabl14633-cpu/abyss-multiplayer/issues/new) with the map, your mod and UE4SS versions, whether you were hosting or joining, and what happened. The mod log is in `ue4ss\Mods\AbyssMultiplayer\multiplayer.log`.
 
 ## Contributing
 
@@ -34,6 +34,6 @@ Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for build inst
 
 ## Credit and removal requests
 
-Some code in this project is based on work from **ABYSS COOp** and is included with permission from its owner. If you are the rights holder and have a concern or would like material removed, please contact the repository maintainer through [GitHub Issues](https://github.com/gorillatec/abyss-multiplayer/issues).
+Some code in this project is based on work from **ABYSS COOp** and is included with permission from its owner. If you are the rights holder and have a concern or would like material removed, please contact the repository maintainer through [GitHub Issues](https://github.com/ajabl14633-cpu/abyss-multiplayer/issues).
 
 Note: AI has been used to help develop this project.

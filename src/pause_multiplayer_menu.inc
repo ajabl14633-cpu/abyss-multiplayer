@@ -69,7 +69,7 @@ public:
         return false;
     }
 
-    /// Hide the underlying list while F6 owns input, preserving its precise hit-test mode.
+    /// Hide the underlying list while Esc -> Multiplayer owns input, preserving its precise hit-test mode.
     void suspend_panel(bool suspend) {
         auto* box = box_.Get();
         if (!box || suspend == suspended_.has_value()) return;

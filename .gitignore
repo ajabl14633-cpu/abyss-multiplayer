@@ -1,6 +1,13 @@
 /build/
-/dist/
+/dist/*
+!/dist/
+!/dist/Build-Installer.ps1
+!/dist/Installer.cs
+!/dist/Installer.manifest
+!/dist/README.txt
 /enabled.txt
 /tests/build/
 /tests/temp/
 /tests/local-playtest/
+/_sdk/
+/eos_config.ini

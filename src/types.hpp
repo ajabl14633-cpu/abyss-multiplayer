@@ -19,7 +19,7 @@ namespace abyss {
 /// Authenticated Steam user identity.
 using PeerId = std::uint64_t;
 
-inline constexpr std::size_t MaxPlayers = 16; ///< One host and up to fifteen Steam guests.
+inline constexpr std::size_t MaxPlayers = 16; ///< One host and up to fifteen LAN guests.
 inline constexpr std::size_t MaxGuests = MaxPlayers - 1; ///< Maximum remote peers at any endpoint.
 
 /// Stable identity of a loaded map. Zero denotes travel or a non-playable world.

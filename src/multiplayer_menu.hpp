@@ -15,7 +15,7 @@ enum class MenuAction {
     invite, leave, save, load, new_server, new_public_server, browse_public, join_public, teleport, teleport_all,
     pvp, heal, kick, ban, unban, duplicate_slot, delete_slot, carry_dead,
     accept_invite, start_server, duplicate_server, delete_server, toggle_server_pvp, toggle_server_visibility,
-    teleport_to_player, grant_admin, revoke_admin
+    teleport_to_player, grant_admin, revoke_admin, join_code
 };
 
 /// One click, with a selected player or slot and an optional display name.
@@ -33,7 +33,7 @@ struct MenuSlot {
     bool operator==(const MenuSlot&) const = default;
 };
 
-/// A saved campaign previously hosted on this Steam account.
+/// A saved campaign previously hosted by this local player.
 struct MenuServerSave {
     std::uint64_t id{};
     std::wstring name;
@@ -43,7 +43,7 @@ struct MenuServerSave {
     bool operator==(const MenuServerSave&) const = default;
 };
 
-/// One Steam lobby member shown regardless of their current map.
+/// One lobby member shown regardless of their current map.
 struct MenuPlayer {
     PeerId id{};
     std::wstring name;
@@ -54,9 +54,10 @@ struct MenuPlayer {
     bool operator==(const MenuPlayer&) const = default;
 };
 
-/// Supplies labels and permissions without exposing Steam or disk I/O to Unreal.
+/// Supplies labels and permissions without exposing transport or disk I/O to Unreal.
 struct MenuView {
     std::wstring server_name;
+    std::wstring room_code;
     std::shared_ptr<const std::vector<MenuSlot>> slots; ///< Replaced only when the slot catalog changes.
     std::vector<MenuPlayer> players;
     std::vector<BannedPlayer> bans;
@@ -64,7 +65,7 @@ struct MenuView {
     PublicLobbySearch public_search{};
     bool connected{};
     bool hosting{}; ///< Only the active host can grant roles or change server settings.
-    bool public_game{}; ///< The visibility currently applied by Steam.
+    bool public_game{}; ///< Whether local network discovery can advertise this room.
     bool busy{}; ///< A save, lobby transition, or restore is pending.
     std::uint64_t active_server{}; ///< The active hosted save cannot be deleted.
     bool can_create{};
@@ -77,11 +78,11 @@ struct MenuView {
     bool joining_public{};
     bool public_join_failed{};
     std::shared_ptr<const std::vector<MenuServerSave>> hosted_servers; ///< Newest host session first.
-    PeerId pending_invite{}; ///< The specific Steam lobby shown by Join Invite, or zero for public browsing.
+    PeerId pending_invite{}; ///< A pending invite lobby, or zero for public browsing.
     bool can_change_rules{}; ///< Active lobby host rights, including while in Orth.
     bool admin{}; ///< The local guest has been granted party controls.
     bool party_ready{}; ///< A playable local pawn is ready for player actions.
-    /// An empty Steam profile has no saved records yet.
+    /// An empty local profile has no saved records yet.
     const std::vector<MenuSlot>& slot_list() const {
         static const std::vector<MenuSlot> empty;
         return slots ? *slots : empty;
