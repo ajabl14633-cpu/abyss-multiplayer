@@ -34,6 +34,6 @@ Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for build inst
 
 ## Credit and removal requests
 
-Some code in this project is based on work from **ABYSS COOp** and is included with permission from its owner. If you are the rights holder and have a concern or would like material removed, please contact the repository maintainer through [GitHub Issues](https://github.com/ajabl14633-cpu/abyss-multiplayer/issues).
+Some code in this mod was borrowed from **AbyssCoop** and is used with permission from its creator. If the creator asks for this mod to be taken down, we will promptly remove it. If the request concerns only borrowed code, we will remove or replace that material. Contact the repository maintainer through [GitHub Issues](https://github.com/ajabl14633-cpu/abyss-multiplayer/issues).
 
 Note: AI has been used to help develop this project.
