@@ -6,7 +6,7 @@ Back up your saves before playing. The mod is still in testing, and story events
 
 ## Install
 
-1. Download and run [AbyssMultiplayerInstaller.exe](https://github.com/ajabl14633-cpu/abyss-multiplayer/raw/refs/heads/main/dist/AbyssMultiplayerInstaller.exe). Everyone needs the same mod version.
+1. Download the latest [GitHub Release](https://github.com/ajabl14633-cpu/abyss-multiplayer/releases/latest), or get the [standalone installer](https://github.com/ajabl14633-cpu/abyss-multiplayer/raw/refs/heads/main/dist/AbyssMultiplayerInstaller.exe) directly. Everyone needs the same mod version.
 2. Verify the automatically detected game `Win64` folder, or click **Browse...** to select it.
 3. If the game folder is write-protected, run the installer as administrator.
 4. Click **Install / Update Mod**. The installer bundles RE-UE4SS v4, configures it, and migrates legacy `Win64\Mods` contents into `Win64\ue4ss\Mods`.
@@ -31,6 +31,8 @@ If the game does not load, check `UE4SS.log` and `ue4ss\Mods\AbyssMultiplayer\mu
 ## Contributing
 
 Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for build instructions. A maintainer reviews and approves changes before merging them into `main`.
+
+Tag a commit with a `v*` version (for example, `v0.2.0`) to automatically publish a GitHub Release with the installer. A scheduled check watches the parent project, [gorillatec/abyss-multiplayer](https://github.com/gorillatec/abyss-multiplayer), and opens a compatibility-review issue for releases newer than `v0.1.75`. Upstream code is not merged automatically; compatibility still needs review and testing.
 
 ## Credit and removal requests
 

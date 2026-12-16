@@ -1,0 +1,61 @@
+name: Check parent project releases
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open a compatibility review issue for a new parent release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_REPOSITORY: gorillatec/abyss-multiplayer
+          UPSTREAM_BASELINE_TAG: v0.1.75
+        shell: pwsh
+        run: |
+          $releaseJson = gh release list --repo $env:UPSTREAM_REPOSITORY --limit 1 --json tagName,url
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not read releases from $env:UPSTREAM_REPOSITORY."
+          }
+
+          $releases = @($releaseJson | ConvertFrom-Json)
+          if ($releases.Count -eq 0) {
+            Write-Output "The parent project has no published releases yet."
+            exit 0
+          }
+
+          $release = $releases[0]
+          if ($release.tagName -eq $env:UPSTREAM_BASELINE_TAG) {
+            Write-Output "The parent project is still at the recorded baseline $env:UPSTREAM_BASELINE_TAG."
+            exit 0
+          }
+
+          $title = "Review parent release $($release.tagName) for compatibility"
+          $issuesJson = gh issue list --repo $env:GITHUB_REPOSITORY --state all --limit 100 --json title
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not check existing compatibility issues."
+          }
+
+          $issues = @($issuesJson | ConvertFrom-Json)
+          if ($issues | Where-Object { $_.title -eq $title }) {
+            Write-Output "Compatibility issue already exists for $($release.tagName)."
+            exit 0
+          }
+
+          $body = @"
+          The parent project published [$($release.tagName)]($($release.url)).
+
+          Review its changes and test this LAN fork before preparing a matching release. Upstream changes are not merged automatically because they may conflict with this fork's transport and game integration.
+          "@
+
+          gh issue create --repo $env:GITHUB_REPOSITORY --title $title --body $body
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not create the compatibility review issue."
+          }

@@ -1,0 +1,24 @@
+name: Publish installer release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/AbyssMultiplayerInstaller.exe \
+            --verify-tag \
+            --title "Abyss Multiplayer ${GITHUB_REF_NAME}" \
+            --generate-notes
