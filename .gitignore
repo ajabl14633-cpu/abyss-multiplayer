@@ -2,6 +2,7 @@
 /dist/*
 !/dist/
 !/dist/Build-Installer.ps1
+!/dist/AbyssMultiplayerInstaller.exe
 !/dist/Installer.cs
 !/dist/Installer.manifest
 !/dist/README.txt

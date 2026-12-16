@@ -6,9 +6,9 @@ Back up your saves before playing. The mod is still in testing, and story events
 
 ## Install
 
-1. Download and run `AbyssMultiplayerInstaller.exe` from [Releases](https://github.com/ajabl14633-cpu/abyss-multiplayer/releases). Everyone needs the same mod version.
+1. Download and run [AbyssMultiplayerInstaller.exe](https://github.com/ajabl14633-cpu/abyss-multiplayer/raw/refs/heads/main/dist/AbyssMultiplayerInstaller.exe). Everyone needs the same mod version.
 2. Verify the automatically detected game `Win64` folder, or click **Browse...** to select it.
-3. Approve the Windows administrator prompt so the installer can write to protected game folders.
+3. If the game folder is write-protected, run the installer as administrator.
 4. Click **Install / Update Mod**. The installer bundles RE-UE4SS v4, configures it, and migrates legacy `Win64\Mods` contents into `Win64\ue4ss\Mods`.
 5. Launch the game and use **Esc -> Multiplayer** from an Abyss layer. Multiplayer setup is handled in-game.
 
