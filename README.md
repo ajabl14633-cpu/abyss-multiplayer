@@ -1,37 +1,39 @@
 # Abyss Multiplayer
 
-Play *Made in Abyss: Binary Star Falling into Darkness* with friends through Steam. Each game supports up to 16 players, including the host.
+Play *Made in Abyss: Binary Star Falling into Darkness* with friends over LAN. Rooms are discovered and joined using six-character codes over local UDP; each room supports up to 16 players, including the host.
 
 Back up your saves before playing. The mod is still in testing, and story events can overwrite your autosave.
 
 ## Install
 
-1. Download the mod ZIP from [Releases](https://github.com/gorillatec/abyss-multiplayer/releases). Everyone needs the same version.
-2. Install [UE4SS 4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0) unless your release specifies another version.
-3. In Steam, right-click the game and choose **Manage → Browse local files**. Open `MadeInAbyss-BSFD\Binaries\Win64`.
-4. Extract the ZIP where you see `UE4SS.dll`. This may be in `Win64` or `Win64\ue4ss`.
-5. Put [MemberVariableLayout.ini](extras/MemberVariableLayout.ini) beside `UE4SS.dll`. If the file already exists, merge the three `[UClass]` entries.
+1. Download and run `AbyssMultiplayerInstaller.exe` from [Releases](https://github.com/gorillatec/abyss-multiplayer/releases). Everyone needs the same mod version.
+2. Verify the automatically detected game `Win64` folder, or click **Browse...** to select it.
+3. Approve the Windows administrator prompt so the installer can write to protected game folders.
+4. Click **Install / Update Mod**. The installer bundles RE-UE4SS v4, configures it, and migrates legacy `Win64\Mods` contents into `Win64\ue4ss\Mods`.
+5. Launch the game and use **Esc -> Multiplayer** from an Abyss layer. Multiplayer setup is handled in-game.
 
 ## Play
 
-Launch the game through Steam. Select **Multiplayer** or press **F6**.
+Launch the game and load your normal single-player save. Enter an Abyss layer from Orth, then press **Esc** and choose **Multiplayer**.
 
-- **Host** a game with **New Server** or **Load Server**, then choose **Invite Friends**.
-- **Join** through a Steam invite or select a public server from the list.
+- **Host** a private room and share its six-character code, or choose **Public** so players on the same local network can find it in the browser.
+- **Join** a private room by entering its code, or browse and join a public room on the local network.
 - **Leave** with **F8**. If the host leaves, the session ends.
 
-Choose the same campaign and meet on the same map. You can fight enemies and gather items together. Some story events still play separately.
-
-On older releases, **F6** opens Steam invites directly.
+Both players must be on the same Wi-Fi/LAN for automatic discovery and room-code joining. For different networks, a shared VPN may help only if it forwards local UDP broadcasts; many mesh VPNs do not, so cross-network play is not guaranteed. Choose the same campaign and meet on the same map. Some story events still play separately.
 
 ## Troubleshooting
 
-If the game crashes on startup, check that `UE4SS.log` shows `MemberVariableLayout.ini loaded`. If UE4SS uses a custom working directory, put the INI there.
+If the game does not load, check `UE4SS.log` and `ue4ss\Mods\AbyssMultiplayer\multiplayer.log` in the game's `Win64` folder.
 
-[Report a bug](https://github.com/gorillatec/abyss-multiplayer/issues/new) with the map, your mod and UE4SS versions, whether you were hosting or joining, and what happened. The mod log is in `Mods\AbyssMultiplayer\multiplayer.log`.
+[Report a bug](https://github.com/gorillatec/abyss-multiplayer/issues/new) with the map, your mod and UE4SS versions, whether you were hosting or joining, and what happened. The mod log is in `ue4ss\Mods\AbyssMultiplayer\multiplayer.log`.
 
 ## Contributing
 
 Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for build instructions. A maintainer reviews and approves changes before merging them into `main`.
+
+## Credit and removal requests
+
+Some code in this project is based on work from **ABYSS COOp** and is included with permission from its owner. If you are the rights holder and have a concern or would like material removed, please contact the repository maintainer through [GitHub Issues](https://github.com/gorillatec/abyss-multiplayer/issues).
 
 Note: AI has been used to help develop this project.
