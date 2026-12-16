@@ -40,7 +40,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
-            dist/AbyssMultiplayerInstaller.exe \
             dist/AbyssMultiplayerInstaller.zip \
             --verify-tag \
             --title "Abyss Multiplayer ${GITHUB_REF_NAME}" \

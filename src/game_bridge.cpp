@@ -7529,7 +7529,9 @@ struct GameBridge::Impl {
         if (settings_tab.selected() && !settings_tab.accepts_input()) return false;
         const auto direction = stock_menu_assignment(event, frame, true);
         const auto button = direction ? std::uint8_t{} : stock_menu_assignment(event, frame, false);
-        if ((!direction && !button) || (multiplayer_menu.editing() && button != 1))
+        const bool host_name_navigation = multiplayer_menu.host_name_editing() &&
+            (direction == 1 || direction == 2);
+        if ((!direction && !button) || (multiplayer_menu.editing() && button != 1 && !host_name_navigation))
             return parent && handle_stock_options_reply(event, frame);
         if (!handle_stock_options_reply(event, frame)) return false;
         if (direction || !stock_menu_repeat(event, frame)) multiplayer_menu.key(direction, button);

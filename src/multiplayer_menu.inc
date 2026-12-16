@@ -356,6 +356,7 @@ public:
             (menu_ui::button_state(entry_, L"/Script/UMG.Widget:HasKeyboardFocus") ||
             menu_ui::button_state(entry_, L"/Script/UMG.Widget:HasFocusedDescendants"));
     }
+    bool host_name_editing() const { return page_ == Page::create && editing(); }
 
     /// Consume one stock input on the next tick, outside the engine's key dispatch.
     void key(std::uint8_t direction, std::uint8_t button) {
@@ -366,7 +367,7 @@ public:
         else if (button == 1) {
             if (editing()) {
                 if (name_prompt_) click_ = Choice{Control::confirm};
-                else focus(page_focus_);
+                else focus(page_ == Page::create ? find_button({Control::new_server}) : page_focus_);
                 return;
             }
             const auto item = buttons_.find(cursor_);
@@ -721,8 +722,8 @@ private:
         header(L"Host Room");
         option_label(L"Server name", 212);
         editor(L"Enter a name", 433, 212, 505);
-        auto* start = action(Control::new_server, L"Start Hosting", 660, 350, 278, view_->can_create);
-        default_focus_ = start;
+        default_focus_ = entry_;
+        action(Control::new_server, L"Start Hosting", 660, 350, 278, view_->can_create);
     }
 
     /// Use the same two settings for a saved world and the running host.
@@ -1074,6 +1075,21 @@ private:
 
     /// EDPadAssign uses up/down within a column and left/right between columns.
     void move_cursor(std::uint8_t direction) {
+        if (entry_ && page_ == Page::create && !popup_) {
+            if (cursor_ == entry_ && direction == 2) {
+                if (auto* start = find_button({Control::new_server})) {
+                    focus(start);
+                    play_menu_sound(2);
+                }
+                return;
+            }
+            const auto focused = buttons_.find(cursor_);
+            if (focused != buttons_.end() && focused->second.control == Control::new_server && direction == 1) {
+                focus(entry_);
+                play_menu_sound(2);
+                return;
+            }
+        }
         const auto current = buttons_.find(cursor_);
         if (current == buttons_.end()) { focus(default_focus_); return; }
         const auto control = current->second.control;
