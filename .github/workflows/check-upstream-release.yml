@@ -44,7 +44,7 @@ jobs:
             exit 0
           }
 
-          $title = "Review parent release $($release.tagName) for compatibility"
+          $title = "Review upstream $($release.tagName) — suggested fork release $suggestedTag"
           $issuesJson = gh issue list --repo $env:GITHUB_REPOSITORY --state all --limit 100 --json title
           if ($LASTEXITCODE -ne 0) {
             throw "Could not check existing compatibility issues."
@@ -59,7 +59,7 @@ jobs:
           $body = @"
           The parent project published [$($release.tagName)]($($release.url)).
 
-          Suggested next mod tag: **$suggestedTag**. For numeric dotted tags, increment the first number and keep the remaining components (for example, upstream v0.1.75 -> this mod v1.1.75, or v2.0 -> v3.0).
+          Suggested fork release tag: **$suggestedTag**
 
           Review its changes and test this LAN fork before preparing a matching release. Upstream changes are not merged automatically because they may conflict with this fork's transport and game integration.
           "@
