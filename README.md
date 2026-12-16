@@ -1,6 +1,6 @@
 # Abyss Multiplayer
 
-Play *Made in Abyss: Binary Star Falling into Darkness* with friends using a six-character room code. Host or join from the in-game menu with your normal save. (For different Wi-Fi networks, use LAN/VPN.)
+Play *Made in Abyss: Binary Star Falling into Darkness* with friends using a six-character room code. Host or join from the in-game menu with your normal save. (For different Wi-Fi networks, use LAN/VPN.) And yes enemy sync works and anything else needed for this to be a full multiplayer mod)
 
 Back up your saves before playing; story events can overwrite your autosave.
 
