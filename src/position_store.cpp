@@ -696,17 +696,17 @@ std::optional<HostedServer> HostedServerStore::find(std::uint64_t id) const noex
         std::istringstream record(read_line(file));
         record.imbue(std::locale::classic());
         std::string signature;
-        unsigned version{}, campaign{}, public_lobby{}, pvp{}, carry_dead{};
+        unsigned version{}, campaign{}, legacy_visibility{}, pvp{}, carry_dead{};
         HostedServer server;
         server.id = id;
         if (!(record >> signature >> version >> campaign >> server.last_hosted >> server.runtime_seconds >>
-              public_lobby >> pvp >> carry_dead >> std::quoted(server.name)) || signature != ServerSignature ||
+              legacy_visibility >> pvp >> carry_dead >> std::quoted(server.name)) || signature != ServerSignature ||
             version != 1 || campaign > static_cast<unsigned>(Campaign::deep) ||
-            public_lobby > 1 || pvp > 1 || carry_dead > 1 || !valid_name(server.name) ||
+            legacy_visibility > 1 || pvp > 1 || carry_dead > 1 || !valid_name(server.name) ||
             !(record >> std::ws).eof()) return std::nullopt;
         server.campaign = static_cast<Campaign>(campaign);
         if (!campaign_folder(server.campaign)) return std::nullopt;
-        server.public_lobby = public_lobby != 0;
+        // Consume the legacy visibility field but always treat saved worlds as invite-only.
         server.pvp = pvp != 0;
         server.carry_dead = carry_dead != 0;
         return server;
@@ -735,7 +735,7 @@ std::vector<HostedServer> HostedServerStore::list() const noexcept {
 }
 
 std::optional<HostedServer> HostedServerStore::create(std::string_view name, Campaign campaign,
-                                                      bool public_lobby, bool pvp, bool carry_dead) const noexcept {
+                                                      bool pvp, bool carry_dead) const noexcept {
     if (directory_.empty() || !campaign_folder(campaign)) return std::nullopt;
     try {
         name = trimmed_name(name);
@@ -744,7 +744,7 @@ std::optional<HostedServer> HostedServerStore::create(std::string_view name, Cam
         fs::create_directories(directory_);
         auto id = static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
         while (!fs::create_directory(directory_ / std::to_wstring(id))) ++id;
-        HostedServer server{id, std::string(name), campaign, 0, 0, public_lobby, pvp, carry_dead};
+        HostedServer server{id, std::string(name), campaign, 0, 0, pvp, carry_dead};
         if (update(server)) return server;
     } catch (...) {
         // A failed write cannot appear as a hosted world.
@@ -758,7 +758,7 @@ bool HostedServerStore::update(const HostedServer& server) const noexcept {
         std::ostringstream record;
         record.imbue(std::locale::classic());
         record << ServerSignature << " 1 " << static_cast<unsigned>(server.campaign) << ' ' <<
-            server.last_hosted << ' ' << server.runtime_seconds << ' ' << server.public_lobby << ' ' <<
+            server.last_hosted << ' ' << server.runtime_seconds << " 0 " <<
             server.pvp << ' ' << server.carry_dead << ' ' << std::quoted(server.name) << '\n';
         return record && commit(directory_ / std::to_wstring(server.id) / L"server.dat", record.str());
     } catch (...) {

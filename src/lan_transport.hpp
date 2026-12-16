@@ -1,6 +1,5 @@
 #pragma once
 
-#include "public_lobby.hpp"
 #include "types.hpp"
 
 #include <cstddef>
@@ -32,21 +31,13 @@ public:
     void tick();
 
     bool host_or_invite(bool show_invites = true, std::string_view name = {},
-                        bool public_lobby = false, bool pvp = false, std::uint64_t server_id = 0,
+                        bool pvp = false, std::uint64_t server_id = 0,
                         Campaign campaign = Campaign::deep);
     bool join_by_code(std::string_view code);
     std::wstring room_code() const;
     void copy_code_to_clipboard() const;
     void set_player_profile(std::wstring_view name);
 
-    PeerId pending_invite_lobby() const;
-    bool join_pending_invite(PeerId expected);
-    bool is_public_lobby() const;
-    bool set_lobby_visibility(bool make_public, bool pvp);
-    bool browse_public_lobbies();
-    bool join_public_lobby(std::uint64_t lobby);
-    PublicLobbySearch public_lobby_search() const;
-    const std::vector<PublicLobby>& public_lobbies() const;
     void set_lobby_pvp(bool enabled);
     bool lobby_pending() const;
     std::vector<PeerId> lobby_members() const;

@@ -122,6 +122,16 @@ std::string wide_to_utf8(std::wstring_view w) {
     return out;
 }
 
+std::string bounded_player_name(std::wstring_view name) {
+    auto encoded = wide_to_utf8(name);
+    if (encoded.size() > 64) {
+        std::size_t length = 64;
+        while (length && (static_cast<unsigned char>(encoded[length]) & 0xC0) == 0x80) --length;
+        encoded.resize(length);
+    }
+    return encoded;
+}
+
 std::filesystem::path mod_directory() {
     HMODULE hm = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -198,7 +208,9 @@ struct LanTransport::Impl {
 
         GetPrivateProfileStringW(L"Player", L"PlayerName", L"", buf, 256, config_path_.c_str());
         std::string name_str = wide_to_utf8(buf);
-        if (name_str.empty()) name_str = "Delver_" + std::to_string(local_id_ % 10000);
+        const auto generated_name = "Delver_" + std::to_string(local_id_ % 10000);
+        if (name_str.empty() || name_str == "Delver" || name_str == generated_name)
+            name_str = "Player_" + std::to_string(local_id_ % 10000);
         local_name_utf8_ = name_str;
         save_config();
     }
@@ -308,7 +320,7 @@ struct LanTransport::Impl {
                reinterpret_cast<const sockaddr*>(&sa), sizeof(sa));
     }
 
-    bool host_or_invite(bool show_invites, std::string_view name, bool public_lobby, bool pvp,
+    bool host_or_invite(bool show_invites, std::string_view name, bool pvp,
                         std::uint64_t server_id, Campaign campaign) {
         if (!initialize()) return false;
         {
@@ -322,7 +334,6 @@ struct LanTransport::Impl {
                 if (auto rec = bans_.load()) banned_ = std::move(*rec);
                 room_code_ = generate_local_code();
                 lobby_name_utf8_ = name.empty() ? (local_name_utf8_ + "'s Room") : std::string(name);
-                public_lobby_ = public_lobby;
                 lobby_pvp_ = pvp;
                 lobby_server_id_ = server_id;
                 lobby_campaign_ = campaign == Campaign::hello ? Campaign::hello : Campaign::deep;
@@ -370,45 +381,6 @@ struct LanTransport::Impl {
                reinterpret_cast<const sockaddr*>(&bcast), sizeof(bcast));
 
         log_str("Searching the local network for room code [" + room_code_ + "]...");
-        return true;
-    }
-
-    bool browse_public_lobbies() {
-        if (!initialized_ || role_ != TransportRole::idle ||
-            public_search_ == PublicLobbySearch::searching || sock_ == INVALID_SOCKET) return false;
-        public_search_ = PublicLobbySearch::searching;
-        public_lobbies_.clear();
-        public_endpoints_.clear();
-        public_search_deadline_ = Clock::now() + std::chrono::seconds(1);
-
-        std::vector<std::uint8_t> packet;
-        const std::uint32_t magic = WireMagic;
-        packet.insert(packet.end(), reinterpret_cast<const std::uint8_t*>(&magic),
-                      reinterpret_cast<const std::uint8_t*>(&magic) + 4);
-        packet.push_back(static_cast<std::uint8_t>(WireType::lan_probe));
-        packet.insert(packet.end(), 6, 0);
-
-        sockaddr_in broadcast{};
-        broadcast.sin_family = AF_INET;
-        broadcast.sin_addr.s_addr = INADDR_BROADCAST;
-        broadcast.sin_port = htons(DefaultLanDiscoveryPort);
-        const int sent = sendto(sock_, reinterpret_cast<const char*>(packet.data()),
-                                static_cast<int>(packet.size()), 0,
-                                reinterpret_cast<const sockaddr*>(&broadcast), sizeof(broadcast));
-        if (sent != static_cast<int>(packet.size())) {
-            public_search_ = PublicLobbySearch::failed;
-            log_str("LAN lobby search failed: " + std::to_string(WSAGetLastError()));
-            return false;
-        }
-        log("Searching for public rooms on the local network.");
-        return true;
-    }
-
-    bool join_public_lobby(std::uint64_t lobby) {
-        if (!initialized_ || role_ != TransportRole::idle || lobby_pending_) return false;
-        const auto endpoint = public_endpoints_.find(lobby);
-        if (endpoint == public_endpoints_.end()) return false;
-        begin_dial_host(endpoint->second, lobby, {});
         return true;
     }
 
@@ -470,10 +442,8 @@ struct LanTransport::Impl {
                 std::uint32_t magic{};
                 std::memcpy(&magic, buf, 4);
                 if (magic == WireMagic && buf[4] == static_cast<std::uint8_t>(WireType::lan_probe)) {
-                    const bool public_query = std::all_of(buf + 5, buf + 11,
-                                                          [](std::uint8_t value) { return value == 0; });
                     const std::string qcode(reinterpret_cast<const char*>(buf + 5), 6);
-                    if ((public_query && public_lobby_) || (!public_query && qcode == room_code_)) {
+                    if (qcode == room_code_) {
                         std::vector<std::uint8_t> rep;
                         rep.insert(rep.end(), reinterpret_cast<const std::uint8_t*>(&magic),
                                    reinterpret_cast<const std::uint8_t*>(&magic) + 4);
@@ -483,17 +453,6 @@ struct LanTransport::Impl {
                         const std::uint16_t port_be = htons(actual_port_);
                         rep.insert(rep.end(), reinterpret_cast<const std::uint8_t*>(&port_be),
                                    reinterpret_cast<const std::uint8_t*>(&port_be) + 2);
-                        if (public_query) {
-                            const auto name_length = static_cast<std::uint8_t>(
-                                std::min<std::size_t>(lobby_name_utf8_.size(), 120));
-                            rep.push_back(name_length);
-                            rep.insert(rep.end(), lobby_name_utf8_.begin(),
-                                       lobby_name_utf8_.begin() + name_length);
-                            rep.push_back(static_cast<std::uint8_t>(
-                                std::min<std::size_t>(peers_.size() + 1, MaxPlayers)));
-                            rep.push_back(static_cast<std::uint8_t>(MaxPlayers));
-                            rep.push_back(lobby_pvp_ ? 1 : 0);
-                        }
                         const auto sa = Endpoint::from_sockaddr(from).to_sockaddr();
                         sendto(sock_, reinterpret_cast<const char*>(rep.data()), static_cast<int>(rep.size()), 0,
                                reinterpret_cast<const sockaddr*>(&sa), sizeof(sa));
@@ -526,30 +485,6 @@ struct LanTransport::Impl {
                 begin_dial_host({ep.ip_be, hport_be}, hid, room_code_);
                 continue;
             }
-            if (type == WireType::lan_reply && public_search_ == PublicLobbySearch::searching &&
-                len >= 19) {
-                PeerId hid{};
-                std::uint16_t hport_be{};
-                std::memcpy(&hid, buf.data() + 5, 8);
-                std::memcpy(&hport_be, buf.data() + 13, 2);
-                const std::uint8_t name_length = buf[15];
-                const std::size_t metadata = 16u + name_length;
-                if (!hid || hid == local_id_ || metadata + 3 > len || !hport_be) continue;
-                std::string name(reinterpret_cast<const char*>(buf.data() + 16), name_length);
-                const unsigned players = buf[metadata];
-                const unsigned capacity = buf[metadata + 1];
-                const bool pvp = buf[metadata + 2] != 0;
-                const auto existing = std::find_if(public_lobbies_.begin(), public_lobbies_.end(),
-                    [hid](const PublicLobby& lobby) { return lobby.id == hid; });
-                if (existing == public_lobbies_.end()) {
-                    public_lobbies_.push_back({hid, utf8_to_wide(name), players, capacity, pvp});
-                } else {
-                    *existing = {hid, utf8_to_wide(name), players, capacity, pvp};
-                }
-                public_endpoints_[hid] = {ep.ip_be, hport_be};
-                continue;
-            }
-
             if (type == WireType::hello && len >= 14 && role_ == TransportRole::host) {
                 PeerId gid{};
                 std::memcpy(&gid, buf.data() + 5, 8);
@@ -713,11 +648,6 @@ struct LanTransport::Impl {
         }
 
         poll_sockets();
-        if (public_search_ == PublicLobbySearch::searching && now >= public_search_deadline_) {
-            public_search_ = PublicLobbySearch::ready;
-            log_str("LAN room search found " + std::to_string(public_lobbies_.size()) + " public room(s).");
-        }
-
         std::vector<PeerId> timed_out;
         for (auto& [pid, link] : peers_) {
             if (now - link.last_seen > PeerTimeout) {
@@ -771,7 +701,6 @@ struct LanTransport::Impl {
         for (const auto& [pid, link] : peers_) send_raw(link.ep, bye, sizeof(bye));
         peers_.clear();
         kicked_.clear();
-        public_lobby_ = false;
         lobby_pending_ = false;
         lobby_server_id_ = 0;
         lobby_campaign_ = Campaign::deep;
@@ -838,11 +767,10 @@ struct LanTransport::Impl {
 
     mutable std::mutex state_mutex_;
     PeerId local_id_{};
-    std::string local_name_utf8_{"Delver"};
+    std::string local_name_utf8_;
     TransportRole role_{TransportRole::idle};
     std::string room_code_;
     std::string lobby_name_utf8_{"Abyss Multiplayer"};
-    bool public_lobby_{};
     bool lobby_pending_{};
     bool lobby_pvp_{};
     std::uint64_t lobby_server_id_{};
@@ -851,7 +779,6 @@ struct LanTransport::Impl {
     Endpoint pending_host_ep_{};
     Clock::time_point pending_join_deadline_{};
     Clock::time_point next_hello_retry_{};
-    Clock::time_point public_search_deadline_{};
 
     std::map<PeerId, PeerLink> peers_;
     BanStore bans_;
@@ -859,9 +786,6 @@ struct LanTransport::Impl {
     std::set<PeerId> kicked_;
     std::deque<TransportEvent> events_;
 
-    PublicLobbySearch public_search_{PublicLobbySearch::ready};
-    std::vector<PublicLobby> public_lobbies_;
-    std::map<std::uint64_t, Endpoint> public_endpoints_;
 };
 
 LanTransport::LanTransport(void (*log)(const char*)) : impl_(std::make_unique<Impl>(log)) {}
@@ -873,9 +797,9 @@ bool LanTransport::ready() const {
 }
 void LanTransport::tick() { impl_->tick(); }
 
-bool LanTransport::host_or_invite(bool show_invites, std::string_view name, bool public_lobby, bool pvp,
+bool LanTransport::host_or_invite(bool show_invites, std::string_view name, bool pvp,
                                     std::uint64_t server_id, Campaign campaign) {
-    return impl_->host_or_invite(show_invites, name, public_lobby, pvp, server_id, campaign);
+    return impl_->host_or_invite(show_invites, name, pvp, server_id, campaign);
 }
 
 bool LanTransport::join_by_code(std::string_view code) { return impl_->join_by_code(code); }
@@ -888,42 +812,9 @@ std::wstring LanTransport::room_code() const {
 void LanTransport::copy_code_to_clipboard() const { impl_->copy_code_to_clipboard(); }
 void LanTransport::set_player_profile(std::wstring_view name) {
     std::lock_guard<std::mutex> lock(impl_->state_mutex_);
-    if (!name.empty()) impl_->local_name_utf8_ = wide_to_utf8(name);
+    if (!name.empty()) impl_->local_name_utf8_ = bounded_player_name(name);
     impl_->save_config();
 }
-PeerId LanTransport::pending_invite_lobby() const { return 0; }
-bool LanTransport::join_pending_invite(PeerId) { return false; }
-
-bool LanTransport::is_public_lobby() const {
-    std::lock_guard<std::mutex> lock(impl_->state_mutex_);
-    return impl_->public_lobby_;
-}
-
-bool LanTransport::set_lobby_visibility(bool make_public, bool pvp) {
-    std::lock_guard<std::mutex> lock(impl_->state_mutex_);
-    if (impl_->role_ != TransportRole::host) return false;
-    impl_->public_lobby_ = make_public;
-    impl_->lobby_pvp_ = pvp;
-    return true;
-}
-
-bool LanTransport::browse_public_lobbies() {
-    std::lock_guard<std::mutex> lock(impl_->state_mutex_);
-    return impl_->browse_public_lobbies();
-}
-
-bool LanTransport::join_public_lobby(std::uint64_t lobby) {
-    std::lock_guard<std::mutex> lock(impl_->state_mutex_);
-    return impl_->join_public_lobby(lobby);
-}
-
-PublicLobbySearch LanTransport::public_lobby_search() const {
-    std::lock_guard<std::mutex> lock(impl_->state_mutex_);
-    return impl_->public_search_;
-}
-
-const std::vector<PublicLobby>& LanTransport::public_lobbies() const { return impl_->public_lobbies_; }
-
 void LanTransport::set_lobby_pvp(bool enabled) {
     std::lock_guard<std::mutex> lock(impl_->state_mutex_);
     impl_->lobby_pvp_ = enabled;

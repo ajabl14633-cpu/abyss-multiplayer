@@ -2160,12 +2160,12 @@ struct RemoteEffectSlot {
     bool timed_curse{}; ///< End both the source and its replica at the stock notify boundary.
 };
 
-/// A nearby Steam label follows the owned replica and never controls gameplay.
+/// A nearby player label follows the owned replica and never controls gameplay.
 struct PlayerNameTag {
-    FWeakObjectPtr actor; // Only this locally spawned text actor may be changed.
-    std::shared_ptr<const std::wstring> display_name; // Last name successfully assigned to the actor.
-    ULONGLONG next_spawn{}; // Bounds failed spawn or text binding retries.
-    FName head{}; ///< Validated once for this replica's mesh when the label enters view.
+    FWeakObjectPtr actor;
+    std::shared_ptr<const std::wstring> display_name;
+    ULONGLONG next_spawn{};
+    FName head{};
 };
 
 #include "player_collision.inc"
@@ -2174,7 +2174,7 @@ struct PlayerNameTag {
 struct Proxy {
     FWeakObjectPtr actor;
     RemotePlayerCollision collision; // Uses the same buffered pawn position as the visible body.
-    PlayerNameTag name_tag; // The label has the same map lifetime as this replica.
+    PlayerNameTag name_tag;
     std::shared_ptr<const std::wstring> rescue_label;
     std::uint32_t rescue_token{};
     bool rescue_near{};
@@ -2211,62 +2211,6 @@ struct Proxy {
     ULONGLONG renewed{};
 };
 
-/// Removes the owned label on map change, disconnect, or leaving its display range.
-void retire_name_tag(PlayerNameTag& tag) {
-    if (auto* actor = static_cast<AActor*>(tag.actor.Get()); usable(actor)) {
-        actor->SetActorHiddenInGame(true);
-        actor->K2_DestroyActor();
-    }
-    tag = {};
-}
-
-/// Copies UTF-16 Steam text through Unreal's own string-to-text converter.
-bool set_name_tag_text(UObject* text_component, const std::wstring& name) {
-    auto* set_text = function(L"/Script/Engine.TextRenderComponent:K2_SetText", 1, 32);
-    auto* convert = function(L"/Script/Engine.KismetTextLibrary:Conv_StringToText", 2, 48, true);
-    auto* library = find(L"/Script/Engine.Default__KismetTextLibrary");
-    auto* input = convert ? scalar(convert, L"InString", L"StrProperty", sizeof(FString), convert->GetParmsSize()) : nullptr;
-    auto* text = text_parameter(convert, L"ReturnValue");
-    auto* value = text_parameter(set_text, L"Value");
-    if (!usable(text_component) || !input || !text || !value || !usable(library) ||
-        convert->GetOuterPrivate() != library->GetClassPrivate()) {
-        return false;
-    }
-    const FString display{name.c_str()};
-    alignas(16) std::array<std::byte, 48> conversion{};
-    alignas(16) std::array<std::byte, 32> frame{};
-    input->InitializeValue_InContainer(conversion.data());
-    text->InitializeValue_InContainer(conversion.data());
-    input->CopyCompleteValue(input->ContainerPtrToValuePtr<void>(conversion.data()), &display);
-    library->ProcessEvent(convert, conversion.data());
-    value->InitializeValue_InContainer(frame.data());
-    value->CopyCompleteValue(value->ContainerPtrToValuePtr<void>(frame.data()),
-                             text->ContainerPtrToValuePtr<void>(conversion.data()));
-    text_component->ProcessEvent(set_text, frame.data());
-    value->DestroyValue_InContainer(frame.data());
-    text->DestroyValue_InContainer(conversion.data());
-    input->DestroyValue_InContainer(conversion.data());
-    return true;
-}
-
-/// Uses the native text actor's centered, bottom-aligned world geometry.
-bool configure_name_tag(UObject* component) {
-    auto* scale = function(L"/Script/Engine.TextRenderComponent:SetWorldSize", 1, 8);
-    auto* align = function(L"/Script/Engine.TextRenderComponent:SetHorizontalAlignment", 1, 8);
-    auto* size = scale ? scalar(scale, L"Value", L"FloatProperty", sizeof(float), scale->GetParmsSize()) : nullptr;
-    auto* center = align ? scalar(align, L"Value", L"ByteProperty", 1, align->GetParmsSize()) : nullptr;
-    if (!usable(component) || !size || !center) {
-        return false;
-    }
-    alignas(8) std::array<std::byte, 8> frame{};
-    *size->ContainerPtrToValuePtr<float>(frame.data()) = 18.0f; // Centimeters at the default text scale.
-    component->ProcessEvent(scale, frame.data());
-    frame = {};
-    *center->ContainerPtrToValuePtr<std::uint8_t>(frame.data()) = 1; // EHTA_Center.
-    component->ProcessEvent(align, frame.data());
-    return true;
-}
-
 /// Stock actor bounds used for melee contact checks.
 struct ActorBox {
     std::array<float, 3> center{};
@@ -2293,7 +2237,55 @@ std::optional<ActorBox> actor_box(AActor* actor) {
     return box;
 }
 
-/// Follow the visible head, independent of particle bounds, carried poses and capsule offsets.
+void retire_name_tag(PlayerNameTag& tag) {
+    if (auto* actor = static_cast<AActor*>(tag.actor.Get()); usable(actor)) {
+        actor->SetActorHiddenInGame(true);
+        actor->K2_DestroyActor();
+    }
+    tag = {};
+}
+
+bool set_name_tag_text(UObject* text_component, const std::wstring& name) {
+    auto* set_text = function(L"/Script/Engine.TextRenderComponent:K2_SetText", 1, 32);
+    auto* convert = function(L"/Script/Engine.KismetTextLibrary:Conv_StringToText", 2, 48, true);
+    auto* library = find(L"/Script/Engine.Default__KismetTextLibrary");
+    auto* input = convert ? scalar(convert, L"InString", L"StrProperty", sizeof(FString), convert->GetParmsSize()) : nullptr;
+    auto* text = text_parameter(convert, L"ReturnValue");
+    auto* value = text_parameter(set_text, L"Value");
+    if (!usable(text_component) || !input || !text || !value || !usable(library) ||
+        convert->GetOuterPrivate() != library->GetClassPrivate()) return false;
+    const FString display{name.c_str()};
+    alignas(16) std::array<std::byte, 48> conversion{};
+    alignas(16) std::array<std::byte, 32> frame{};
+    input->InitializeValue_InContainer(conversion.data());
+    text->InitializeValue_InContainer(conversion.data());
+    input->CopyCompleteValue(input->ContainerPtrToValuePtr<void>(conversion.data()), &display);
+    library->ProcessEvent(convert, conversion.data());
+    value->InitializeValue_InContainer(frame.data());
+    value->CopyCompleteValue(value->ContainerPtrToValuePtr<void>(frame.data()),
+                             text->ContainerPtrToValuePtr<void>(conversion.data()));
+    text_component->ProcessEvent(set_text, frame.data());
+    value->DestroyValue_InContainer(frame.data());
+    text->DestroyValue_InContainer(conversion.data());
+    input->DestroyValue_InContainer(conversion.data());
+    return true;
+}
+
+bool configure_name_tag(UObject* component) {
+    auto* scale = function(L"/Script/Engine.TextRenderComponent:SetWorldSize", 1, 8);
+    auto* align = function(L"/Script/Engine.TextRenderComponent:SetHorizontalAlignment", 1, 8);
+    auto* size = scale ? scalar(scale, L"Value", L"FloatProperty", sizeof(float), scale->GetParmsSize()) : nullptr;
+    auto* center = align ? scalar(align, L"Value", L"ByteProperty", 1, align->GetParmsSize()) : nullptr;
+    if (!usable(component) || !size || !center) return false;
+    alignas(8) std::array<std::byte, 8> frame{};
+    *size->ContainerPtrToValuePtr<float>(frame.data()) = 18.0f;
+    component->ProcessEvent(scale, frame.data());
+    frame = {};
+    *center->ContainerPtrToValuePtr<std::uint8_t>(frame.data()) = 1;
+    component->ProcessEvent(align, frame.data());
+    return true;
+}
+
 Pose name_tag_position(AActor* body, PlayerNameTag& tag) {
     auto* mesh = object_field(body, L"SkeletalMeshComponent");
     if (!usable(tag.actor.Get()) && mesh) {
@@ -2303,21 +2295,19 @@ Pose name_tag_position(AActor* body, PlayerNameTag& tag) {
     ItemTransform socket{};
     if (mesh && tag.head != FName{} && item_world_transform(mesh, tag.head, socket)) {
         const auto& p = socket.Translation;
-        // Match the stock Seeker's normal standing gap from the head pivot, including hat clearance.
         const Pose above{p.X, p.Y, p.Z + 40.0f};
         if (finite(above)) return above;
     }
     auto fallback = actor_pose(body);
-    fallback.z += 132.0f; // Standing label measured from the visible mesh root.
+    fallback.z += 132.0f;
     return fallback;
 }
 
-/// Places one local label above the body and turns its positive X axis toward the camera.
 void sync_name_tag(Proxy& proxy, AActor* body, UWorld* world, Pose local, const std::array<float, 3>& camera,
                    const std::shared_ptr<const std::wstring>& display_name, ULONGLONG now) {
     auto& tag = proxy.name_tag;
     auto* actor = static_cast<AActor*>(tag.actor.Get());
-    const auto range = usable(actor) ? 600.0f : 500.0f; // Hysteresis prevents flicker around five meters.
+    const auto range = usable(actor) ? 600.0f : 500.0f;
     const auto dx = proxy.pose.x - local.x;
     const auto dy = proxy.pose.y - local.y;
     const auto dz = proxy.pose.z - local.z;
@@ -2327,14 +2317,11 @@ void sync_name_tag(Proxy& proxy, AActor* body, UWorld* world, Pose local, const 
     }
     if (!usable(actor) && now < tag.next_spawn) return;
     const auto at = name_tag_position(body, tag);
-    const auto label_z = at.z;
     if (!usable(actor)) {
         tag.next_spawn = now + 1000;
         auto* type = static_cast<UClass*>(find(L"/Script/Engine.TextRenderActor"));
-        actor = usable(type) ? spawn_actor(world, type, {at.x, at.y, label_z, 0.0f}) : nullptr;
-        if (!usable(actor)) {
-            return;
-        }
+        actor = usable(type) ? spawn_actor(world, type, {at.x, at.y, at.z, 0.0f}) : nullptr;
+        if (!usable(actor)) return;
         actor->SetActorEnableCollision(false);
         actor->SetActorTickEnabled(false);
         if (!configure_name_tag(object_field(actor, L"TextRender")) || !renew(actor)) {
@@ -2358,10 +2345,10 @@ void sync_name_tag(Proxy& proxy, AActor* body, UWorld* world, Pose local, const 
     }
     const auto view_x = camera[0] - at.x;
     const auto view_y = camera[1] - at.y;
-    const auto pitch = std::atan2(camera[2] - label_z, std::hypot(view_x, view_y)) / DegreesToRadians;
+    const auto pitch = std::atan2(camera[2] - at.z, std::hypot(view_x, view_y)) / DegreesToRadians;
     const auto yaw = std::atan2(view_y, view_x) / DegreesToRadians;
     FHitResult hit{};
-    actor->K2_SetActorLocationAndRotation({at.x, at.y, label_z}, {pitch, yaw, 0.0f}, false, hit, true);
+    actor->K2_SetActorLocationAndRotation({at.x, at.y, at.z}, {pitch, yaw, 0.0f}, false, hit, true);
 }
 
 /// Destroys only the inert actor owned by this replica.
@@ -3291,7 +3278,8 @@ class PeerHealthHud {
         if (!name || !max || !health || !job || !input || !text) {
             return false;
         }
-        auto label = peer.display_name ? *peer.display_name : std::wstring(L"Delver");
+        auto label = peer.display_name ? *peer.display_name :
+            L"Player " + std::to_wstring(peer.peer % 10000);
         if (peer.health.current <= 0) label += L" (Dead)";
         const FString display{label.c_str()};
         alignas(16) std::array<std::byte, 48> conversion{};
@@ -5551,7 +5539,7 @@ struct GameBridge::Impl {
     std::atomic<ULONGLONG> menu_toggle_until{0}; // Esc -> Multiplayer expires while stock gameplay is paused.
     std::atomic<bool> menu_close{false}; // Explicit menu close, including F8.
     std::atomic<bool> menu_escape{false}; // Escape dismisses a confirmation before the menu itself.
-    enum class MenuSurface { closed, controls, browser };
+    enum class MenuSurface { closed, controls, landing };
     std::atomic<MenuSurface> menu_surface{MenuSurface::closed}; // Publish input ownership and browse state together.
     ULONGLONG local_at{};
     /// The exact player death and native simulation assignment that are allowed to survive a retry.
@@ -6966,7 +6954,7 @@ struct GameBridge::Impl {
                 proxy.parts[index] = spawn_part(world, type, component, aligned(peer.pose, display_offset), look.parts[index]);
             }
         }
-        player_colors::apply(proxy, component);
+        player_colors::apply(proxy, component, log);
         proxies.emplace(peer.peer, proxy);
         if (log) {
             log("Remote player body created on the current map.");
@@ -7111,7 +7099,8 @@ struct GameBridge::Impl {
             if (!party_hud_hidden) {
                 const auto name = std::ranges::find(name_roster, peer.peer, &PeerHealth::peer);
                 const auto label = name == name_roster.end() ? nullptr : name->display_name;
-                const bool in_reach = peer.downed && !downed() && loot_distance_squared(peer.pose, pose) <= RescueRadius * RescueRadius;
+                const bool in_reach = peer.downed && !downed() &&
+                    loot_distance_squared(peer.pose, pose) <= RescueRadius * RescueRadius;
                 if (proxy.rescue_token != peer.downed || proxy.rescue_near != in_reach) {
                     proxy.rescue_token = peer.downed;
                     proxy.rescue_near = in_reach;
@@ -7639,7 +7628,7 @@ struct GameBridge::Impl {
             if (settings_tab.selected()) select_settings_tab(false);
             menu_surface.store(MenuSurface::closed);
         } else {
-            menu_surface.store(multiplayer_menu.on_landing_page() ? MenuSurface::browser : MenuSurface::controls);
+            menu_surface.store(multiplayer_menu.on_landing_page() ? MenuSurface::landing : MenuSurface::controls);
         }
         if (!commands.empty()) {
             const std::lock_guard lock(mailbox);
@@ -9471,10 +9460,6 @@ void GameBridge::publish_menu(MenuView view) {
 
 bool GameBridge::menu_open() const {
     return impl_->menu_surface.load() != Impl::MenuSurface::closed;
-}
-
-bool GameBridge::public_browser_visible() const {
-    return impl_->menu_surface.load() == Impl::MenuSurface::browser;
 }
 
 bool GameBridge::title_menu_ready() const {

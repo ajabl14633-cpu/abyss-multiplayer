@@ -350,8 +350,8 @@ int main() {
     require(SetEnvironmentVariableW(L"LOCALAPPDATA", scratch.path.c_str()) != FALSE,
             "could not isolate the hosted-world catalog in this test process");
     const HostedServerStore worlds(FirstPlayer);
-    auto oldest = worlds.create("First world", Campaign::deep, false, true, false);
-    auto newest = worlds.create("Newer world", Campaign::deep, true, false, true);
+    auto oldest = worlds.create("First world", Campaign::deep, true, false);
+    auto newest = worlds.create("Newer world", Campaign::deep, false, true);
     require(oldest && newest && worlds.list().empty(), "only successfully hosted worlds are listed");
     oldest->last_hosted = 80;
     oldest->runtime_seconds = 3800;
@@ -359,10 +359,10 @@ int main() {
     require(worlds.update(*oldest) && worlds.update(*newest), "could not publish hosted worlds");
     const auto listed = worlds.list();
     require(listed.size() == 2 && listed[0].id == newest->id && listed[1].runtime_seconds == 3800 &&
-            listed[1].pvp && listed[0].public_lobby, "the catalog lost runtime, ordering, or per-world settings");
+            listed[1].pvp && listed[0].carry_dead, "the catalog lost runtime, ordering, or per-world settings");
     require(worlds.checkpoints(oldest->id).save(SecondPlayer, second) &&
             !worlds.checkpoints(newest->id).load(SecondPlayer), "worlds share a guest checkpoint path");
-    auto copy = worlds.create(oldest->name, oldest->campaign, oldest->public_lobby, oldest->pvp, oldest->carry_dead);
+    auto copy = worlds.create(oldest->name, oldest->campaign, oldest->pvp, oldest->carry_dead);
     require(copy && worlds.duplicate_checkpoints(*oldest, *copy), "could not duplicate an isolated hosted world");
     const auto copied = worlds.find(copy->id);
     const auto copied_guest = worlds.checkpoints(copy->id).load(SecondPlayer);

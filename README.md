@@ -6,7 +6,7 @@ Back up your saves before playing. The mod is still in testing, and story events
 
 ## Install
 
-1. Download the latest [GitHub Release](https://github.com/ajabl14633-cpu/abyss-multiplayer/releases/latest), or get the [standalone installer](https://github.com/ajabl14633-cpu/abyss-multiplayer/raw/refs/heads/main/dist/AbyssMultiplayerInstaller.exe) directly. Everyone needs the same mod version.
+1. Download the latest [GitHub Release](https://github.com/ajabl14633-cpu/abyss-multiplayer/releases/latest), or get the [installer bundle](https://github.com/ajabl14633-cpu/abyss-multiplayer/raw/refs/heads/main/dist/AbyssMultiplayerInstaller.zip) directly. It includes the installer and this quick guide. Everyone needs the same mod version.
 2. Verify the automatically detected game `Win64` folder, or click **Browse...** to select it.
 3. If the game folder is write-protected, run the installer as administrator.
 4. Click **Install / Update Mod**. The installer bundles RE-UE4SS v4, configures it, and migrates legacy `Win64\Mods` contents into `Win64\ue4ss\Mods`.
@@ -16,8 +16,9 @@ Back up your saves before playing. The mod is still in testing, and story events
 
 Launch the game and load your normal single-player save. Enter an Abyss layer from Orth, then press **Esc** and choose **Multiplayer**.
 
-- **Host** a private room and share its six-character code, or choose **Public** so players on the same local network can find it in the browser.
-- **Join** a private room by entering its code, or browse and join a public room on the local network.
+- **Host** an invite-only room and share its six-character code with the players you want to invite.
+- **Join** by entering the room code. Rooms are never listed or discoverable through public browsing.
+- When prompted, enter the name you want other players to see. It is saved for next time and can be changed the next time you host or join.
 - **Leave** with **F8**. If the host leaves, the session ends.
 
 Both players must be on the same Wi-Fi/LAN for automatic discovery and room-code joining. For different networks, a shared VPN may help only if it forwards local UDP broadcasts; many mesh VPNs do not, so cross-network play is not guaranteed. Choose the same campaign and meet on the same map. Some story events still play separately.

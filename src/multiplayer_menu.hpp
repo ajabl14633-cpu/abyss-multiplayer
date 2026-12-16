@@ -1,6 +1,5 @@
 #pragma once
 
-#include "public_lobby.hpp"
 #include "types.hpp"
 
 #include <cstdint>
@@ -12,10 +11,10 @@ namespace abyss {
 
 /// A user action transferred from the Unreal UI to the session owner.
 enum class MenuAction {
-    invite, leave, save, load, new_server, new_public_server, browse_public, join_public, teleport, teleport_all,
+    invite, leave, save, load, new_server, teleport, teleport_all,
     pvp, heal, kick, ban, unban, duplicate_slot, delete_slot, carry_dead,
-    accept_invite, start_server, duplicate_server, delete_server, toggle_server_pvp, toggle_server_visibility,
-    teleport_to_player, grant_admin, revoke_admin, join_code
+    start_server, duplicate_server, delete_server, toggle_server_pvp,
+    teleport_to_player, grant_admin, revoke_admin, join_code, set_player_name
 };
 
 /// One click, with a selected player or slot and an optional display name.
@@ -39,7 +38,6 @@ struct MenuServerSave {
     std::wstring name;
     std::uint64_t runtime_seconds{};
     bool pvp{};
-    bool public_lobby{};
     bool operator==(const MenuServerSave&) const = default;
 };
 
@@ -61,11 +59,8 @@ struct MenuView {
     std::shared_ptr<const std::vector<MenuSlot>> slots; ///< Replaced only when the slot catalog changes.
     std::vector<MenuPlayer> players;
     std::vector<BannedPlayer> bans;
-    std::vector<PublicLobby> public_lobbies;
-    PublicLobbySearch public_search{};
     bool connected{};
     bool hosting{}; ///< Only the active host can grant roles or change server settings.
-    bool public_game{}; ///< Whether local network discovery can advertise this room.
     bool busy{}; ///< A save, lobby transition, or restore is pending.
     std::uint64_t active_server{}; ///< The active hosted save cannot be deleted.
     bool can_create{};
@@ -74,11 +69,9 @@ struct MenuView {
     bool can_manage_bans{};
     bool pvp_enabled{};
     bool carry_dead_enabled{}; ///< Allows Corpse-Weepers to pick up fallen players and supporters.
-    bool can_browse_public{};
-    bool joining_public{};
-    bool public_join_failed{};
+    bool joining{};
+    bool join_failed{};
     std::shared_ptr<const std::vector<MenuServerSave>> hosted_servers; ///< Newest host session first.
-    PeerId pending_invite{}; ///< A pending invite lobby, or zero for public browsing.
     bool can_change_rules{}; ///< Active lobby host rights, including while in Orth.
     bool admin{}; ///< The local guest has been granted party controls.
     bool party_ready{}; ///< A playable local pawn is ready for player actions.

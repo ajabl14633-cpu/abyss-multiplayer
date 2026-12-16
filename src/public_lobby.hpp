@@ -7,13 +7,6 @@
 
 namespace abyss {
 
-/// A locally persisted ban and the last known LAN player name.
-struct BannedPlayer {
-    PeerId peer{};
-    std::wstring display_name;
-    bool operator==(const BannedPlayer&) const = default;
-};
-
 /// One compatible, joinable lobby found on the local network.
 struct PublicLobby {
     std::uint64_t id{};

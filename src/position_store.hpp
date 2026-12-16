@@ -110,7 +110,6 @@ struct HostedServer {
     Campaign campaign{Campaign::deep};
     std::uint64_t last_hosted{}; ///< Unix timestamp of the last successful start.
     std::uint64_t runtime_seconds{};
-    bool public_lobby{};
     bool pvp{};
     bool carry_dead{};
 };
@@ -122,7 +121,7 @@ public:
 
     std::vector<HostedServer> list() const noexcept;
     std::optional<HostedServer> find(std::uint64_t id) const noexcept;
-    std::optional<HostedServer> create(std::string_view name, Campaign campaign, bool public_lobby,
+    std::optional<HostedServer> create(std::string_view name, Campaign campaign,
                                        bool pvp, bool carry_dead) const noexcept;
     bool update(const HostedServer& server) const noexcept;
 

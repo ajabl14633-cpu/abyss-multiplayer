@@ -270,8 +270,8 @@ class MultiplayerMenu {
 
     enum class Page { home, load, create, options, checkpoints, server_options, bans };
     enum class Control {
-        join, join_public, refresh_public, show_load, show_new, show_options, close, back,
-        new_visibility, new_server, pick_server, start_server, server_options, server_visibility,
+        join, show_load, show_new, show_options, close, back,
+        new_server, pick_server, start_server, server_options,
         server_pvp, duplicate_server, delete_server, invite, show_checkpoints, pick_slot, new_slot,
         save, load, duplicate, delete_slot, pick_player, teleport, teleport_to_player, teleport_all,
         heal, kick, ban, grant_admin, revoke_admin,
@@ -279,7 +279,7 @@ class MultiplayerMenu {
     };
     enum class Style { normal, primary, amber, danger, list };
 
-    /// Commands carry stable lobby, player or save IDs across a LAN refresh.
+    /// Commands carry stable player or save IDs across menu updates.
     struct Choice {
         Control control{};
         std::uint64_t id{};
@@ -352,7 +352,8 @@ public:
     bool visible() const { return shell_.Get() && controller_.Get(); }
     UObject* shell() const { return shell_.Get(); }
     bool editing() const {
-        return entry_ && !popup_ && (menu_ui::button_state(entry_, L"/Script/UMG.Widget:HasKeyboardFocus") ||
+        return entry_ && (!popup_ || name_prompt_) &&
+            (menu_ui::button_state(entry_, L"/Script/UMG.Widget:HasKeyboardFocus") ||
             menu_ui::button_state(entry_, L"/Script/UMG.Widget:HasFocusedDescendants"));
     }
 
@@ -363,7 +364,11 @@ public:
         if (direction) direction_ = direction;
         else if (button == 2) back_requested_ = true;
         else if (button == 1) {
-            if (editing()) { focus(page_focus_); return; }
+            if (editing()) {
+                if (name_prompt_) click_ = Choice{Control::confirm};
+                else focus(page_focus_);
+                return;
+            }
             const auto item = buttons_.find(cursor_);
             if (item != buttons_.end() && item->second.enabled && item->second.popup == (popup_ != nullptr))
                 click_ = Choice{item->second.control, item->second.id};
@@ -452,7 +457,7 @@ private:
     void send(MenuAction action, std::uint64_t id = 0, std::wstring name = {}) {
         if (commands_.size() >= 8) return;
         commands_.push_back({action, id, std::move(name)});
-        if (action == MenuAction::accept_invite || action == MenuAction::join_public) joining_ = true;
+        if (action == MenuAction::join_code) joining_ = true;
     }
 
     /// A removed row or a disabled operation can never consume the previous frame's click.
@@ -601,13 +606,15 @@ private:
     }
 
     /// A single editor is mounted only on pages that take a name.
-    void editor(const wchar_t* hint, float x, float y, float width) {
+    void editor(const wchar_t* hint, float x, float y, float width,
+                UObject* panel = nullptr, bool use_draft = true) {
         entry_ = create(L"/Script/UMG.EditableTextBox");
         if (!entry_) return;
         menu_ui::set_font(entry_, 16);
         menu_ui::set_text(entry_, L"/Script/UMG.EditableTextBox:SetHintText", L"InText", hint);
-        if (!draft_.empty()) menu_ui::set_text(entry_, L"/Script/UMG.EditableTextBox:SetText", L"InText", draft_);
-        place(page_panel_, entry_, x, y, width, 48);
+        if (use_draft && !draft_.empty())
+            menu_ui::set_text(entry_, L"/Script/UMG.EditableTextBox:SetText", L"InText", draft_);
+        place(panel ? panel : page_panel_, entry_, x, y, width, 48);
     }
 
     /// Delegates can summon and moderate ordinary guests. Only the host can manage other admins.
@@ -628,8 +635,7 @@ private:
             const auto banner = !state.room_code.empty() ? (state.server_name + L"   |   ROOM CODE: " + state.room_code) : state.server_name;
             place(page_panel_, label(banner, 17, Accent, 2), 395, 114, 595, 36);
             if (state.hosting) {
-                rail(Control::invite, state.public_game ? L"Public Lobby" : L"Copy Room Code",
-                     0, state.can_invite && !state.public_game);
+                rail(Control::invite, L"Copy Room Code", 0, state.can_invite);
                 rail(Control::show_options, L"Options", 1);
             } else {
                 place(page_panel_, label(L"Connected", 20, Accent, 1), Left, 273, 268, 42);
@@ -654,7 +660,7 @@ private:
             return;
         }
         const bool in_abyss = state.party_ready;
-        rail(Control::join, L"Join Code", 0, in_abyss && !state.joining_public, 0);
+        rail(Control::join, L"Join Code", 0, in_abyss && !state.joining, 0);
         rail(Control::show_new, L"Host Room", 1, in_abyss && state.can_create);
         rail(Control::show_options, L"Options", 2, in_abyss);
         rail(Control::close, L"Back", 3);
@@ -665,32 +671,11 @@ private:
         }
         place(page_panel_, label(L"Join with 6-Character Room Code", 20), 417, 184, 573, 38);
         editor(L"Enter 6-character code (e.g. K7P9X2)", 417, 232, 390);
-        action(Control::join, L"Join Code", 823, 232, 167, !state.joining_public);
+        action(Control::join, L"Join Code", 823, 232, 167, !state.joining);
         place(page_panel_, label(L"Same Wi-Fi/LAN required. A VPN may help across networks.", 14, Accent, 0), 417, 290, 573, 32);
-        status_ = label(L"", 15, Ivory, 1);
-        place(page_panel_, status_, 417, 332, 573, 32);
-        browser_status();
-    }
-
-    /// A cached lobby becomes selectable as soon as a search starts or completes.
-    static bool can_join(const MenuView& view) {
-        return !view.connected && !view.joining_public && view.can_browse_public && !view.public_lobbies.empty() &&
-               (view.public_search == PublicLobbySearch::ready || view.public_search == PublicLobbySearch::searching);
-    }
-
-    /// Keep status changes independent from the rows while the same results refresh.
-    void browser_status() {
-        if (!status_) return;
-        const bool searching = view_->public_search == PublicLobbySearch::searching;
-        const wchar_t* text = L"";
-        if (view_->joining_public) text = L"Joining server…";
-        else if (!view_->can_browse_public) text = L"Ready";
-        else if (view_->public_join_failed) text = L"Could not join. Refresh and try again.";
-        else if (view_->public_search == PublicLobbySearch::failed) text = L"Search failed. Try Refresh.";
-        else if (view_->public_lobbies.empty())
-            text = view_->public_search == PublicLobbySearch::ready ? L"No public servers found" : L"Ready";
-        caption(status_, text);
-        set_enabled(refresh_, view_->can_browse_public && !searching && !view_->joining_public);
+        if (state.joining) place(page_panel_, label(L"Joining room…", 15, Ivory, 1), 417, 332, 573, 32);
+        else if (state.join_failed)
+            place(page_panel_, label(L"Could not connect. Check the code and try again.", 15, Ivory, 1), 417, 332, 573, 32);
     }
 
     /// One heading and a predictable Back button on every secondary page.
@@ -736,10 +721,8 @@ private:
         header(L"Host Room");
         option_label(L"Server name", 212);
         editor(L"Enter a name", 433, 212, 505);
-        option_label(L"Who can join", 314);
-        visibility_button_ = action(Control::new_visibility, new_public_ ? L"Public" : L"Private (Code)", 660, 314, 278);
-        auto* start = action(Control::new_server, L"Start Hosting", 660, 485, 278, view_->can_create);
-        default_focus_ = view_->can_create ? start : visibility_button_;
+        auto* start = action(Control::new_server, L"Start Hosting", 660, 350, 278, view_->can_create);
+        default_focus_ = start;
     }
 
     /// Use the same two settings for a saved world and the running host.
@@ -752,15 +735,11 @@ private:
         place(page_panel_, label(title, 18, Accent, 1), Left, 181, Body, 36);
         if (saved || view_->hosting) {
             const bool editable = saved || view_->can_change_rules;
-            const bool public_server = saved ? saved->public_lobby : view_->public_game;
             const auto id = saved ? saved->id : view_->active_server;
-            option_label(L"Visibility", 237);
-            action(Control::server_visibility, public_server ? L"Public" : L"Private (Code)", 679, 237, 265,
-                   id != 0 && !view_->busy, Style::normal, id);
-            option_label(L"PVP", 302);
+            option_label(L"PVP", 237);
             const bool pvp = saved ? saved->pvp : view_->pvp_enabled;
             rule_button_ = action(saved ? Control::server_pvp : Control::pvp, L"",
-                                  679, 302, 265, editable && !view_->busy, Style::normal, id);
+                                  679, 237, 265, editable && !view_->busy, Style::normal, id);
             update_rule(pvp, false);
         }
         if (saved) return;
@@ -880,6 +859,11 @@ private:
         popup_fade_ = {};
         auto* layer = std::exchange(popup_, nullptr);
         pending_.reset();
+        if (name_prompt_) {
+            entry_ = page_entry_;
+            page_entry_ = nullptr;
+            name_prompt_ = false;
+        }
         std::erase_if(buttons_, [](const auto& entry) { return entry.second.popup; });
         menu_ui::no_args(layer, L"/Script/UMG.Widget:RemoveFromParent");
         menu_ui::enable(page_panel_, true);
@@ -888,10 +872,27 @@ private:
         focus(source ? source : page_focus_);
     }
 
-    /// The safe choice is Back for data changes. A public join defaults to Join.
+    /// Ask for the local display name immediately before hosting or joining.
+    void prompt_player_name(Choice source, MenuCommand command) {
+        begin_popup(source, 278, 226, 524, 208);
+        pending_ = std::move(command);
+        page_entry_ = entry_;
+        name_prompt_ = true;
+        place(popup_, label(L"Your name", 22, Ink, 1), 322, 255, 436, 40);
+        editor(L"Enter the name other players will see", 322, 304, 436, popup_, false);
+        action(Control::cancel, L"Back", 331, 370, 185, true, Style::primary);
+        action(Control::confirm, L"Continue", 550, 370, 194, true, Style::normal);
+        focus(entry_);
+    }
+
+    static bool requires_player_name(MenuAction action) {
+        return action == MenuAction::new_server || action == MenuAction::start_server ||
+               action == MenuAction::join_code;
+    }
+
+    /// The safe choice is Back for data changes.
     void confirm(Choice source, MenuAction operation, const wchar_t* question, const std::wstring& detail,
                  const wchar_t* verb, std::wstring name = {}) {
-        const bool joining = operation == MenuAction::join_public;
         const bool role = operation == MenuAction::grant_admin || operation == MenuAction::revoke_admin;
         const float extra = role ? 58.0f : 0.0f; // Room for the permission summary below the player's name.
         const auto origin = popup_ ? return_to_ : source;
@@ -907,10 +908,9 @@ private:
                 : L"They will lose access to healing,\nteleporting, kicking and banning.";
             place(popup_, label(summary, 15, Ink, 1), 322, 327, 436, 62);
         }
-        auto* cancel = action(Control::cancel, L"Back", 331, 370 + extra / 2, 185, true, joining ? Style::normal : Style::primary);
-        auto* accept = action(Control::confirm, verb, 550, 370 + extra / 2, 194, true,
-                              joining ? Style::primary : action_style(source.control));
-        focus(joining ? accept : cancel);
+        auto* cancel = action(Control::cancel, L"Back", 331, 370 + extra / 2, 185, true, Style::primary);
+        action(Control::confirm, verb, 550, 370 + extra / 2, 194, true, action_style(source.control));
+        focus(cancel);
     }
 
     void activate(Choice choice) {
@@ -920,36 +920,41 @@ private:
         case Control::back:
         case Control::cancel: back(); return;
         case Control::confirm:
-            if (pending_) send(pending_->action, pending_->selection, std::move(pending_->name));
+            if (name_prompt_) {
+                auto name = menu_ui::name_text(entry_);
+                const auto first = name.find_first_not_of(L" \t\r\n");
+                if (first == std::wstring::npos) { focus(entry_); return; }
+                const auto last = name.find_last_not_of(L" \t\r\n");
+                name = name.substr(first, last - first + 1);
+                auto command = std::move(*pending_);
+                send(MenuAction::set_player_name, 0, std::move(name));
+                send(command.action, command.selection, std::move(command.name));
+            } else if (pending_) {
+                auto command = std::move(*pending_);
+                if (requires_player_name(command.action)) {
+                    prompt_player_name(return_to_, std::move(command));
+                    return;
+                }
+                send(command.action, command.selection, std::move(command.name));
+            }
             dismiss();
             return;
         case Control::join: {
             auto code = menu_ui::name_text(entry_);
-            if (!code.empty()) send(MenuAction::join_code, 0, std::move(code));
+            if (!code.empty())
+                prompt_player_name(choice, {MenuAction::join_code, 0, std::move(code)});
             else if (entry_) focus(entry_);
             return;
         }
-        case Control::refresh_public: search(); return;
-        case Control::join_public:
-            if (const auto* lobby = public_lobby(id)) {
-                confirm(choice, MenuAction::join_public, L"Join server?",
-                        lobby->name.empty() ? L"Unnamed server" : lobby->name, L"Join");
-            }
-            return;
         case Control::show_load: navigate(Page::load, choice); return;
         case Control::show_options: navigate(Page::options, choice); return;
         case Control::show_checkpoints: navigate(Page::checkpoints, choice); return;
-        case Control::show_new: new_public_ = false; navigate(Page::create, choice); return;
-        case Control::new_visibility:
-            new_public_ = !new_public_;
-            caption(buttons_.at(visibility_button_).content, new_public_ ? L"Public" : L"Private (Code)");
-            return;
+        case Control::show_new: navigate(Page::create, choice); return;
         case Control::new_server: {
-            const auto operation = new_public_ ? MenuAction::new_public_server : MenuAction::new_server;
             auto name = menu_ui::name_text(entry_);
             if (view_->connected)
-                confirm(choice, operation, L"Start a new server?", L"Your current lobby will close. The new server starts with a fresh character.", L"Start Hosting", std::move(name));
-            else send(operation, 0, std::move(name));
+                confirm(choice, MenuAction::new_server, L"Start a new server?", L"Your current lobby will close. The new server starts with a fresh character.", L"Start Hosting", std::move(name));
+            else prompt_player_name(choice, {MenuAction::new_server, 0, std::move(name)});
             return;
         }
         case Control::pick_server:
@@ -959,8 +964,7 @@ private:
             if (view_->connected) {
                 confirm(choice, MenuAction::start_server, L"Switch servers?", L"Your current lobby will close.", L"Start Hosting");
             } else {
-                send(MenuAction::start_server, id);
-                dismiss();
+                prompt_player_name(choice, {MenuAction::start_server, id});
             }
             return;
         case Control::server_options:
@@ -975,7 +979,6 @@ private:
                 else confirm(choice, MenuAction::delete_server, L"Delete server?", saved->name, L"Delete");
             }
             return;
-        case Control::server_visibility: send(MenuAction::toggle_server_visibility, id); return;
         case Control::server_pvp: send(MenuAction::toggle_server_pvp, id); return;
         case Control::invite: send(MenuAction::invite); return;
         case Control::leave:
@@ -1029,12 +1032,6 @@ private:
         }
     }
 
-    /// A new search keeps the existing rows visible until the LAN responds.
-    void search() {
-        send(MenuAction::browse_public);
-        if (view_->public_lobbies.empty()) caption(status_, L"Ready");
-    }
-
     /// A single flower moves between save, lobby or player rows. It never owns input.
     void mark_row(UObject* content, bool selected) {
         if (!selected) {
@@ -1080,8 +1077,7 @@ private:
         const auto current = buttons_.find(cursor_);
         if (current == buttons_.end()) { focus(default_focus_); return; }
         const auto control = current->second.control;
-        if (entry_ && !popup_ && ((control == Control::new_visibility && direction == 1) ||
-                                  (control == Control::new_slot && direction == 3))) {
+        if (entry_ && !popup_ && control == Control::new_slot && direction == 3) {
             focus(entry_);
             play_menu_sound(2);
             return;
@@ -1130,7 +1126,6 @@ private:
 
     const MenuServerSave* server(std::uint64_t id) const { return by_id(view_->server_list(), id); }
     const MenuPlayer* member(std::uint64_t id) const { return by_id(view_->players, id); }
-    const PublicLobby* public_lobby(std::uint64_t id) const { return by_id(view_->public_lobbies, id); }
     std::wstring slot_name(std::uint64_t id) const {
         const auto* slot = by_id(view_->slot_list(), id);
         return slot ? slot->name : L"";
@@ -1159,7 +1154,6 @@ private:
             page_fade_.enter(page_panel_);
             if (destination_.focus) restore_selection(*destination_.focus, destination_.scroll);
             else focus(page_focus_);
-            if (on_landing_page()) search();
             return true;
         }
         if (popup_fade_.advance(popup_, page_fade_.exiting ? 125.f : 200.f, true)) {
@@ -1205,10 +1199,7 @@ private:
                 v.admin != old.admin || v.party_ready != old.party_ready || v.busy != old.busy ||
                 v.server_name != old.server_name || v.host_world_ready != old.host_world_ready ||
                 (!v.hosting && v.pvp_enabled != old.pvp_enabled);
-            return v.public_lobbies != old.public_lobbies || v.pending_invite != old.pending_invite ||
-                   v.can_create != old.can_create || v.joining_public != old.joining_public ||
-                   v.can_browse_public != old.can_browse_public ||
-                   can_join(v) != can_join(old);
+            return v.can_create != old.can_create || v.joining != old.joining || v.join_failed != old.join_failed;
         case Page::create: return v.can_create != old.can_create;
         case Page::load: return v.hosted_servers != old.hosted_servers || v.can_create != old.can_create ||
                                 v.busy != old.busy;
@@ -1219,7 +1210,7 @@ private:
             return v.server_name != old.server_name || v.can_change_rules != old.can_change_rules ||
                 (!v.hosting && v.pvp_enabled != old.pvp_enabled) ||
                 v.can_invite != old.can_invite || v.can_manage_bans != old.can_manage_bans ||
-                v.can_create != old.can_create || v.public_game != old.public_game || v.active_server != old.active_server ||
+                v.can_create != old.can_create || v.active_server != old.active_server ||
                 v.carry_dead_enabled != old.carry_dead_enabled || v.players != old.players ||
                 v.host_world_ready != old.host_world_ready || v.busy != old.busy ||
                 v.server_list().empty() != old.server_list().empty();
@@ -1231,11 +1222,6 @@ private:
     bool keep_dialog(const MenuView& next) const {
         if (!popup_ || next.busy != view_->busy || next.connected != view_->connected ||
             next.hosting != view_->hosting || next.active_server != view_->active_server) return false;
-        if (return_to_.control == Control::join_public) {
-            const auto* current = public_lobby(return_to_.id);
-            const auto* updated = by_id(next.public_lobbies, return_to_.id);
-            return can_join(next) && current && updated && current->name == updated->name;
-        }
         if (return_to_.control != Control::pick_server || next.can_create != view_->can_create) return false;
         const auto* current = server(return_to_.id);
         const auto* updated = by_id(next.server_list(), return_to_.id);
@@ -1250,7 +1236,7 @@ private:
         deferred_.reset();
         const auto old = std::exchange(view_, snapshot);
         if (joining_ && snapshot->connected) { shell_fade_.leave(); return; }
-        if (snapshot->public_join_failed) joining_ = false;
+        if (snapshot->join_failed) joining_ = false;
         if (old->connected != snapshot->connected || old->hosting != snapshot->hosting) {
             page_ = embedded_ ? Page::options : Page::home;
             manual_home_focus_ = false;
@@ -1258,7 +1244,6 @@ private:
             draft_.clear();
             rebuild();
             focus(page_focus_);
-            if (on_landing_page()) search();
             return;
         }
         if (page_ == Page::server_options && !server(selected_server_)) { back(); return; }
@@ -1277,7 +1262,6 @@ private:
         } else if (page_ == Page::options && rule_button_ && view_->pvp_enabled != old->pvp_enabled) {
             update_rule(view_->pvp_enabled, true);
         }
-        if (on_landing_page()) browser_status();
     }
 
     /// Each page is attached only when it is needed. Controls leave the click map with their page.
@@ -1290,9 +1274,11 @@ private:
         cursor_ = hover_ = flower_ = nullptr;
         rows_.clear();
         pending_.reset();
+        name_prompt_ = false;
+        page_entry_ = nullptr;
         page_panel_ = create(L"/Script/UMG.CanvasPanel");
-        default_focus_ = first_row_ = entry_ = list_ = refresh_ = status_ = nullptr;
-        visibility_button_ = rule_button_ = back_button_ = nullptr;
+        default_focus_ = first_row_ = entry_ = list_ = nullptr;
+        rule_button_ = back_button_ = nullptr;
         stars_.fill(nullptr);
         fade_start_ = 0;
         switch (page_) {
@@ -1361,7 +1347,6 @@ private:
             }
             if (page_ == Page::home) keyboard_pointer_ = menu_ui::pointer_position(controller);
             focus(page_focus_);
-            if (on_landing_page()) search();
             return true;
         } catch (...) {
             close();
@@ -1409,10 +1394,8 @@ private:
     UObject* list_{};
     UObject* first_row_{};
     UObject* entry_{};
-    UObject* status_{};
-    UObject* refresh_{};
+    UObject* page_entry_{};
     UObject* rule_button_{};
-    UObject* visibility_button_{};
     UObject* back_button_{};
     UObject* default_focus_{};
     UObject* page_focus_{};
@@ -1439,7 +1422,7 @@ private:
     std::wstring draft_;
     std::uint64_t selected_server_{};
     float list_width_{}, list_top_{}, list_right_{};
-    bool embedded_{}, previous_cursor_{}, new_public_{}, joining_{}, painting_{};
+    bool embedded_{}, previous_cursor_{}, joining_{}, painting_{}, name_prompt_{};
     ULONGLONG next_glint_{}, fade_start_{};
     float fade_from_{}, fade_to_{}, fade_value_{};
 };

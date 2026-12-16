@@ -19,6 +19,15 @@ namespace abyss {
 /// Authenticated Steam user identity.
 using PeerId = std::uint64_t;
 
+/// A locally persisted ban and the last known LAN player name.
+struct BannedPlayer {
+    PeerId peer{};
+    std::wstring display_name;
+    bool operator==(const BannedPlayer& other) const {
+        return peer == other.peer && display_name == other.display_name;
+    }
+};
+
 inline constexpr std::size_t MaxPlayers = 16; ///< One host and up to fifteen LAN guests.
 inline constexpr std::size_t MaxGuests = MaxPlayers - 1; ///< Maximum remote peers at any endpoint.
 

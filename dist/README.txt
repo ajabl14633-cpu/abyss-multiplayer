@@ -25,14 +25,14 @@ HOW TO PLAY CO-OP
 1. Launch the game and load your normal single-player save file.
 2. Enter any layer of the Abyss (from Orth, take the gondola/entrance
    into the Abyss first).
-3. Press Esc -> Multiplayer:
-   - TO HOST: Click "Host Room", choose Private (Code) or Public, enter a
-     room name, and click "Start Hosting". Share the private room's six-character
-     code.
-   - TO JOIN: Enter a private room's 6-character code, or browse public rooms
-     and join without a code.
+3. Press Esc -> Multiplayer and choose Host Room or Join Code.
+4. Enter the name you want other players to see when the name prompt appears.
+   The name is saved for next time and can be changed on the next host/join.
+5. To host, share the six-character room code with invited players. To join,
+   enter the host's six-character code. Rooms are invite-only and are not
+   listed in a public browser.
 - Both players must be on the same Wi-Fi/LAN for automatic discovery and
-  room-code joining. Public rooms are visible only on the local network.
+  room-code joining.
 
 NOTE ON OTHER NETWORKS
 - A shared VPN may help only if it forwards local UDP broadcasts. Many mesh

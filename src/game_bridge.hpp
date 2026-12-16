@@ -52,8 +52,6 @@ public:
     void publish_menu(MenuView view);
     /// Reports whether the game thread has taken input for the menu.
     bool menu_open() const;
-    /// True only while the standalone Esc -> Multiplayer browser page is visible.
-    bool public_browser_visible() const;
     /// The stock title screen can launch multiplayer without a single-player pawn.
     bool title_menu_ready() const;
     /// Reads native button commands on the session owner thread.

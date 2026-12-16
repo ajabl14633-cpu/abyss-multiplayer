@@ -31,7 +31,6 @@ constexpr int BatchLimit = 256; // Fits one 16-player movement update with room 
 /// Poll transport faster than the 60 Hz movement send target.
 constexpr std::uint64_t PumpIntervalMs = 8;
 constexpr std::uint64_t CheckpointIntervalMs = 5000; // Avoid writing during each movement update.
-constexpr std::uint64_t PublicSearchIntervalMs = 8000; // Refresh the visible browser without searching every tick.
 constexpr std::uint64_t NativeSaveIntervalMs = 30000; // Native saves are larger than reconnection checkpoints.
 
 /// Timestamps for sorting server saves are independent of the movement clock.
@@ -177,13 +176,13 @@ public:
             if (leave) leave_session();
             sync_role();
             receive_events();
-            if (joining_public_ && !transport_.lobby_pending()) {
+            if (joining_ && !transport_.lobby_pending()) {
                 if (role_ == SessionRole::guest && transport_.peer_connected(session_.host_id())) {
-                    joining_public_ = false;
+                    joining_ = false;
                 } else if (role_ == SessionRole::idle) {
-                    joining_public_ = false;
-                    public_join_failed_ = true;
-                    write_log("Could not connect to the selected public lobby.");
+                    joining_ = false;
+                    join_failed_ = true;
+                    write_log("Could not connect to the room code.");
                 }
             }
         }
@@ -232,11 +231,6 @@ public:
         }
         if (const auto map = session_.take_heal(); map && !restoring_)
             game_.request_heal(*map, role_ == SessionRole::host);
-        if (transport_.ready() && role_ == SessionRole::idle && !joining_public_ && !transport_.lobby_pending() &&
-            now >= next_public_search_ && game_.public_browser_visible()) {
-            next_public_search_ = now + PublicSearchIntervalMs;
-            transport_.browse_public_lobbies();
-        }
         if (menu || (game_.menu_open() && now >= next_menu_refresh_)) {
             next_menu_refresh_ = now + 125;
             sync_menu(local);
@@ -386,9 +380,8 @@ private:
     void sync_menu(const std::optional<LocalPlayer>& local) {
         MenuView view;
         const bool hosting = role_ == SessionRole::host;
-        view.connected = role_ != SessionRole::idle && !joining_public_;
+        view.connected = role_ != SessionRole::idle && !joining_;
         view.hosting = hosting;
-        view.public_game = hosting && transport_.is_public_lobby();
         view.active_server = hosted_ ? hosted_->id : 0;
         view.busy = transport_.lobby_pending() || pending_server_save_.has_value() || restoring_ || returning_;
         view.host_world_ready = hosting && positions_.has_value() && local && !restoring_;
@@ -400,7 +393,7 @@ private:
         view.room_code = transport_.room_code();
         if (view.server_name.empty() && positions_) view.server_name = wide_name(positions_->server_name());
         if (view.server_name.empty()) view.server_name = view.connected ? L"Multiplayer Room" : L"No active lobby";
-        if (hosting) view.server_name += transport_.is_public_lobby() ? L"  ·  Public" : L"  ·  Private";
+        if (hosting) view.server_name += L"  ·  Invite-only";
         const auto id = transport_.local_id();
         const auto host = hosting ? id : session_.host_id();
         view.admin = session_.is_admin(id);
@@ -411,7 +404,9 @@ private:
             const auto name = transport_.display_name(member);
             const bool manageable = member != id && session_.party_guest(member) &&
                                     (hosting ? transport_.peer_connected(member) : view.admin);
-            view.players.push_back({member, name ? *name : member == id ? L"You" : L"Delver", member == host,
+            const auto fallback = member == id ? std::wstring(L"You") :
+                L"Player " + std::to_wstring(member % 10000);
+            view.players.push_back({member, name ? *name : fallback, member == host,
                                     member == id, manageable, session_.is_admin(member)});
         }
         if (view.players.size() > 1) {
@@ -421,15 +416,8 @@ private:
         }
         view.can_invite = transport_.ready() && !transport_.lobby_pending() && role_ != SessionRole::guest &&
                           !transport_.lobby_full() && (hosting || view.can_create);
-        view.can_browse_public = transport_.ready() && role_ == SessionRole::idle && !view.busy;
-        view.pending_invite = transport_.ready() && !view.busy && role_ == SessionRole::idle
-            ? transport_.pending_invite_lobby() : 0;
-        view.joining_public = joining_public_;
-        view.public_join_failed = public_join_failed_;
-        if (view.can_browse_public && game_.public_browser_visible()) {
-            view.public_search = transport_.public_lobby_search();
-            view.public_lobbies = transport_.public_lobbies();
-        }
+        view.joining = joining_;
+        view.join_failed = join_failed_;
         view.can_manage_bans = transport_.ready() && role_ != SessionRole::guest;
         if (view.can_manage_bans) view.bans = transport_.banned_players();
         view.slots = menu_slots_;
@@ -456,7 +444,7 @@ private:
         auto catalog = std::make_shared<std::vector<MenuServerSave>>();
         for (const auto& server : server_store_->list()) {
             catalog->push_back({server.id, wide_name(server.name),
-                                server.runtime_seconds, server.pvp, server.public_lobby});
+                                server.runtime_seconds, server.pvp});
         }
         hosted_servers_ = std::move(catalog);
     }
@@ -502,12 +490,12 @@ private:
     }
 
     /// Publish only after the game opens the new server's own campaign.
-    void create_hosted_server(std::string_view name, bool public_lobby, bool invite, const std::optional<LocalPlayer>& local) {
+    void create_hosted_server(std::string_view name, bool invite, const std::optional<LocalPlayer>& local) {
         if (!transport_.ready() || transport_.lobby_pending() || role_ != SessionRole::idle || !local) return;
         const auto campaign = local->campaign != Campaign::unknown ? local->campaign : Campaign::deep;
         const auto preferences = active_profile(campaign);
         const std::uint64_t srv_id = static_cast<std::uint64_t>(transport_.local_id());
-        if (transport_.host_or_invite(invite, name, public_lobby, preferences.pvp_enabled(), srv_id, campaign)) sync_role();
+        if (transport_.host_or_invite(invite, name, preferences.pvp_enabled(), srv_id, campaign)) sync_role();
     }
 
     /// Resumes a remote world's local save only after the host's LAN peer is connected.
@@ -541,7 +529,7 @@ private:
                     queue_world_launch(std::move(*finished))) continue;
                 write_log("Server switch cancelled. The previous world could not be saved or the next load could not be queued.");
                 if (guest) {
-                    public_join_failed_ = true;
+                    join_failed_ = true;
                     transport_.leave();
                     sync_role();
                 }
@@ -558,14 +546,14 @@ private:
                 if (result->success) guest_save_ready_ = true;
                 else {
                     write_log("Could not load the dedicated guest save.");
-                    public_join_failed_ = true;
+                    join_failed_ = true;
                     if (game_.server_save_active()) request_title_return();
                     transport_.leave();
                     sync_role();
                 }
             } else if (!result->success) {
                 write_log("Could not start the saved multiplayer world.");
-            } else if (transport_.host_or_invite(finished->invite, target.name, target.public_lobby,
+            } else if (transport_.host_or_invite(finished->invite, target.name,
                                                  target.pvp, target.id, target.campaign)) {
                 finished->publishing = true;
                 pending_server_save_ = std::move(finished);
@@ -619,7 +607,7 @@ private:
 
     /// Cancel a pending connection without sending a single-player game back to the title.
     void leave_session() {
-        joining_public_ = public_join_failed_ = false;
+        joining_ = join_failed_ = false;
         const bool starting = pending_server_save_ && !pending_server_save_->source;
         cancel_server_launch();
         (void)starting;
@@ -630,6 +618,10 @@ private:
     /// Evaluates one local menu command using the current transport role and gameplay snapshot.
     void apply_menu(const MenuCommand& command, const std::optional<LocalPlayer>& local, std::uint64_t now) {
         const auto id = transport_.local_id();
+        if (command.action == MenuAction::set_player_name) {
+            transport_.set_player_profile(command.name);
+            return;
+        }
         if (command.action == MenuAction::leave) {
             leave_session();
             return;
@@ -638,25 +630,16 @@ private:
         if (command.action == MenuAction::invite) {
             if (transport_.ready() && !transport_.lobby_pending() && role_ != SessionRole::guest && !transport_.lobby_full()) {
                 if (role_ == SessionRole::host) transport_.host_or_invite();
-                else create_hosted_server({}, false, true, local);
+                else create_hosted_server({}, true, local);
             }
             return;
         }
-        if (command.action == MenuAction::browse_public) {
-            if (transport_.ready() && role_ == SessionRole::idle && !joining_public_ && !transport_.lobby_pending() &&
-                game_.public_browser_visible()) {
-                public_join_failed_ = false;
-                next_public_search_ = now + PublicSearchIntervalMs;
-                transport_.browse_public_lobbies();
+        if (command.action == MenuAction::join_code) {
+            if (transport_.ready() && role_ == SessionRole::idle && !joining_ && !transport_.lobby_pending()) {
+                join_failed_ = false;
+                joining_ = transport_.join_by_code(utf8_name(command.name));
+                join_failed_ = !joining_;
             }
-            return;
-        }
-        if (command.action == MenuAction::join_code) { if (transport_.ready() && role_ == SessionRole::idle && !joining_public_ && !transport_.lobby_pending()) { joining_public_ = transport_.join_by_code(utf8_name(command.name)); public_join_failed_ = !joining_public_; } return; }
-        if (command.action == MenuAction::join_public || command.action == MenuAction::accept_invite) {
-            if (!transport_.ready() || role_ != SessionRole::idle || joining_public_ || transport_.lobby_pending()) return;
-            joining_public_ = command.action == MenuAction::accept_invite
-                ? transport_.join_pending_invite(command.selection) : transport_.join_public_lobby(command.selection);
-            public_join_failed_ = !joining_public_;
             return;
         }
         if (command.action == MenuAction::unban) {
@@ -686,14 +669,13 @@ private:
         case MenuAction::ban: return party(PartyAction::ban);
         default: break;
         }
-        const bool public_host = command.action == MenuAction::new_public_server;
-        if ((public_host || command.action == MenuAction::new_server) && transport_.ready() && !transport_.lobby_pending()) {
-            if (!restoring_ && role_ != SessionRole::guest) create_hosted_server(utf8_name(command.name), public_host, false, local);
+        if (command.action == MenuAction::new_server && transport_.ready() && !transport_.lobby_pending()) {
+            if (!restoring_ && role_ != SessionRole::guest) create_hosted_server(utf8_name(command.name), false, local);
             return;
         }
         const bool server_action = command.action == MenuAction::start_server ||
             command.action == MenuAction::duplicate_server || command.action == MenuAction::delete_server ||
-            command.action == MenuAction::toggle_server_pvp || command.action == MenuAction::toggle_server_visibility;
+            command.action == MenuAction::toggle_server_pvp;
         if (server_action) {
             if (!server_store_ || pending_server_save_ || role_ == SessionRole::guest) return;
             auto server = server_store_->find(command.selection);
@@ -712,8 +694,7 @@ private:
                     save_hosted_runtime(now);
                     *server = *hosted_;
                 }
-                auto copy = server_store_->create(server->name, server->campaign, server->public_lobby,
-                                                   server->pvp, server->carry_dead);
+                auto copy = server_store_->create(server->name, server->campaign, server->pvp, server->carry_dead);
                 if (!copy) {
                     write_log("Could not reserve a new multiplayer save for the copy.");
                     return;
@@ -729,20 +710,12 @@ private:
                 if ((!hosted_ || hosted_->id != server->id) && server_store_->retire(server->id)) refresh_hosted_servers();
                 return;
             case MenuAction::toggle_server_pvp:
-            case MenuAction::toggle_server_visibility:
-                if (command.action == MenuAction::toggle_server_pvp) server->pvp = !server->pvp;
-                else server->public_lobby = !server->public_lobby;
+                server->pvp = !server->pvp;
                 if (!server_store_->update(*server)) {
                     write_log("Could not save the server options.");
                     return;
                 }
                 if (hosted_ && hosted_->id == server->id) {
-                    if (command.action == MenuAction::toggle_server_visibility &&
-                        !transport_.set_lobby_visibility(server->public_lobby, server->pvp)) {
-                        write_log("LAN transport rejected the visibility change. The current room kept its previous type.");
-                        if (!server_store_->update(*hosted_)) write_log("Could not restore saved lobby visibility.");
-                        return;
-                    }
                     *hosted_ = *server;
                     session_.set_pvp_enabled(server->pvp);
                     transport_.set_lobby_pvp(server->pvp);
@@ -863,7 +836,7 @@ private:
             session_.set_pvp_enabled(enabled);
             session_.set_carry_dead(hosted_ ? hosted_->carry_dead : positions_->carry_dead_enabled());
             transport_.set_lobby_pvp(enabled);
-            write_log(transport_.is_public_lobby() ? "Hosting a public LAN room." : "Hosting a private LAN room.");
+            write_log("Hosting an invite-only LAN room.");
             if (const auto checkpoint = positions_->load(transport_.local_id());
                 !hosted_ && checkpoint && checkpoint->campaign == campaign_) {
                 protected_checkpoints_.insert(transport_.local_id());
@@ -1101,10 +1074,9 @@ private:
     std::uint64_t next_update_{}; // Earliest next network pump in milliseconds.
     std::uint64_t next_transport_attempt_{}; // Earliest automatic retry after a startup failure.
     std::uint64_t next_menu_refresh_{}; // Menu state needs no per-frame transport or filesystem work.
-    std::uint64_t next_public_search_{};
     std::shared_ptr<const std::vector<MenuSlot>> menu_slots_; // Shared until a party slot changes.
-    bool joining_public_{}; // The browser waits for the authenticated P2P connection.
-    bool public_join_failed_{}; // Cleared by a fresh search or another join attempt.
+    bool joining_{}; // Wait for the authenticated P2P connection after entering a room code.
+    bool join_failed_{}; // The last room-code attempt could not connect.
     bool menu_down_{}; // Previous state of Esc -> Multiplayer.
     bool escape_down_{}; // Previous state of Escape.
     bool restore_admission_{}; // Only an initial join restore gates admission to the session.
