@@ -28,9 +28,8 @@ HOW TO PLAY CO-OP
 3. Press Esc -> Multiplayer and choose Host Room or Join Code.
 4. Enter the name you want other players to see when the name prompt appears.
    The name is saved for next time and can be changed on the next host/join.
-5. To host, share the six-character room code with invited players. To join,
-   enter the host's six-character code. Rooms are invite-only and are not
-   listed in a public browser.
+5. To host, share the six-character room code with other players. To join,
+   enter the host's six-character code.
 - Both players must be on the same Wi-Fi/LAN for automatic discovery and
   room-code joining.
 

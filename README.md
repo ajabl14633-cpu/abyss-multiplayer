@@ -2,8 +2,6 @@
 
 Play *Made in Abyss: Binary Star Falling into Darkness* with friends using a six-character room code. Host or join from the in-game menu with your normal save. (For different Wi-Fi networks, use LAN/VPN.) And yes enemy sync works and anything else needed for this to be a full multiplayer mod)
 
-Back up your saves before playing; story events can overwrite your autosave.
-
 ## Install
 
 1. Download the latest [GitHub Release](https://github.com/ajabl14633-cpu/abyss-multiplayer/releases/latest), or get the [installer bundle](https://github.com/ajabl14633-cpu/abyss-multiplayer/raw/refs/heads/main/dist/AbyssMultiplayerInstaller.zip) directly. It includes the installer and this quick guide. Everyone needs the same mod version.
@@ -16,8 +14,8 @@ Back up your saves before playing; story events can overwrite your autosave.
 
 Launch the game and load your normal single-player save. Enter an Abyss layer from Orth, then press **Esc** and choose **Multiplayer**.
 
-- **Host** an invite-only room and share its six-character code with the players you want to invite.
-- **Join** by entering the room code. Rooms are never listed or discoverable through public browsing.
+- **Host** a room and share its six-character code with other players.
+- **Join** by entering the room code.
 - When prompted, enter the name you want other players to see. It is saved for next time and can be changed the next time you host or join.
 - **Leave** with **F8**. If the host leaves, the session ends.
 
