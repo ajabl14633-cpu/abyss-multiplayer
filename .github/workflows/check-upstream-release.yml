@@ -34,10 +34,10 @@ jobs:
           $release = $releases[0]
           $suggestedTag = "manual version review required"
           if ($release.tagName -match '^v?(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$') {
-            $major = [long]$Matches['major']
+            $major = [long]$Matches['major'] + 1
             $minor = [long]$Matches['minor']
             $patch = [long]$Matches['patch']
-            $suggestedTag = "v$major.$minor.$($patch + 1)"
+            $suggestedTag = "v$major.$minor.$patch"
           }
 
           if ($release.tagName -eq $env:UPSTREAM_BASELINE_TAG) {
@@ -60,7 +60,7 @@ jobs:
           $body = @"
           The parent project published [$($release.tagName)]($($release.url)).
 
-          Suggested next mod tag: **$suggestedTag**. For semantic-version tags, keep the same major/minor and increment the patch by one (for example, upstream v1.1.75 -> this mod v1.1.76).
+          Suggested next mod tag: **$suggestedTag**. For semantic-version tags, increment the major by one and keep the minor/patch (for example, upstream v0.1.75 -> this mod v1.1.75).
 
           Review its changes and test this LAN fork before preparing a matching release. Upstream changes are not merged automatically because they may conflict with this fork's transport and game integration.
           "@
