@@ -2,7 +2,7 @@
 
 Play *Made in Abyss: Binary Star Falling into Darkness* with friends using a six-character room code. Host or join from the in-game menu with your normal save. (For different Wi-Fi networks, use LAN/VPN.)
 
-Back up your saves before playing. The mod is still in testing, and story events can overwrite your autosave.
+Back up your saves before playing; story events can overwrite your autosave.
 
 ## Install
 
@@ -33,7 +33,7 @@ If the game does not load, check `UE4SS.log` and `ue4ss\Mods\AbyssMultiplayer\mu
 
 Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for build instructions. A maintainer reviews and approves changes before merging them into `main`.
 
-Tag a tested commit with a `v*` version (for example, `v0.2.0`) to automatically publish a GitHub Release with the installer. A scheduled check watches the parent project, [gorillatec/abyss-multiplayer](https://github.com/gorillatec/abyss-multiplayer), and opens a compatibility-review issue when it releases an update, with the suggested fork release tag shown in the issue title and body. Upstream code is not merged automatically; compatibility still needs review and testing.
+Tag a release-ready commit with a `v*` version (for example, `v1.00`) to automatically publish a GitHub Release with the installer bundle. A scheduled check watches the parent project, [gorillatec/abyss-multiplayer](https://github.com/gorillatec/abyss-multiplayer), and opens a compatibility-review issue when it releases an update, with the suggested fork release tag shown in the issue title and body. Upstream code is not merged automatically; compatibility is reviewed before updates are adopted.
 
 ## Credit and removal requests
 
